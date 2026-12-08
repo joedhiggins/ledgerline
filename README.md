@@ -60,7 +60,7 @@ A push to `main` runs `.github/workflows/pages.yml`, which rebuilds the live roo
 
 `VITE_BASE_PATH` overrides the Vite base. Leave it unset for a local or live build. The production Content-Security-Policy still blocks network connections. There is no backend and no third-party host.
 
-Two repository settings have to allow this. Under Settings → Environments → github-pages → Deployment branches and tags, choose All branches. The preview workflow calls `deploy-pages`, and that environment currently allows only `main`. Under Settings → Actions → General → Workflow permissions, choose Read and write permissions, so the workflow can update `pages-site`. Leave Pages on GitHub Actions. Do not switch the source to `pages-site`: a commit pushed with the Actions token does not start a branch Pages build.
+The preview job calls `deploy-pages` with the pull request ref `refs/pull/<N>/merge`. The `github-pages` environment currently allows only `main`, so GitHub rejects that job before it starts. Under Settings → Environments → github-pages → Deployment branches and tags, keep Selected branches and tags, keep the `main` rule, and add a branch rule named `refs/pull/*/merge`. Choosing No restriction for that environment allows the preview job as well. Leave Settings → Pages → Build and deployment → Source on GitHub Actions. Do not point it at `pages-site`: a commit pushed with the Actions token does not start a branch Pages build. If the deploy job then fails while pushing `pages-site`, set Settings → Actions → General → Workflow permissions to Read and write permissions.
 
 A host that serves the folder at the domain root needs `VITE_BASE_PATH=/` before `npm run build`. Do not add a backend.
 
