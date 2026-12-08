@@ -1,3 +1,191 @@
-# New repo
+# Ledgerline
 
-This repo was created by a Cursor cloud agent.
+Ledgerline is a browser-only planning board for a defense-contract program manager. Work is grouped by task order, then project, then task. The board shows the period of performance, deliverable dates, planned hours against the ceiling, and each person's load by week. Shift a project or a task and the board lists what else moves and which conflicts that creates. Undo puts the plan back.
+
+The sample program is fictional. It is named Program Sentinel Mesa. Task orders look like TO-1847. People look like A. Rivera. None of it is a real contract, a real person, or CUI.
+
+## Privacy
+
+The page does not talk to a server.
+
+- There is no backend, no account, and no analytics.
+- Import uses a file picker or a drop. The file is read in the browser with `FileReader`.
+- The plan is stored in `localStorage` under `ledgerline.program.v1`.
+- Export downloads a JSON file, or a CSV of the people load, onto your computer.
+- **Clear local data** removes that `localStorage` entry. Files you already downloaded are left alone.
+- The production build sets a Content-Security-Policy that blocks network connections (`connect-src 'none'`, `default-src 'none'`). Scripts and styles come only from the page itself. The dev server uses a looser policy so Vite can reload; `npm run build` is the strict one.
+
+Do not put real contract data in it. The app will store whatever JSON you give it, on that browser, until you clear it.
+
+## Run locally
+
+Requires Node 22.
+
+```bash
+npm install
+npm run dev
+```
+
+Open the URL Vite prints. Choose **Load sample data**.
+
+```bash
+npm test
+npm run build
+npm run preview
+```
+
+`npm test` checks the scheduler, the sample plan, import validation, and the people-load CSV. `npm run build` writes a static site to `dist/`.
+
+## Deploy
+
+The build uses relative asset paths (`base: './'`), so the same `dist/` folder works at a domain root or a GitHub Pages project subpath.
+
+1. Push the repository to GitHub.
+2. In the repository settings, set Pages to deploy with GitHub Actions.
+3. Merge to `main`. `.github/workflows/pages.yml` installs, tests, builds, and deploys `dist/`.
+
+Any other static host works the same way: publish the contents of `dist/` and do not add a backend.
+
+## What the board does
+
+**Timeline.** Rows are task order, then project, then task, plus a deliverable row of diamonds. A hatched band is the period of performance. Drag a project bar to move every task and deliverable in that project. Drag a task bar to move that task. Arrow keys nudge the selection by one day, or by a week with Shift. Tight finish-to-start successors follow. A successor with slack stays put until the predecessor runs into it.
+
+**People.** Each cell is a person's allocated hours for that week, as a percent of their weekly capacity. Red is over 100%. Hours are spread across the weekdays inside the task bar. Click a cell to see which tasks contribute.
+
+**Hours.** Each task order shows planned hours, funded hours, and the ceiling, plus a cumulative planned burn. This is a planned spread, not timekeeping actuals.
+
+**Impact.** After a shift or an edit that changes dates, hours, or staffing, a panel lists every conflict and every move:
+
+- tasks and deliverables that land outside the project or task-order period of performance
+- weeks where someone goes over 100%, or was already over and got worse
+- task-order or project ceilings the edit crosses
+- tasks that could not move the full amount because a predecessor had not finished
+- dependency cycles
+
+Dashed marks on the timeline are the dates from before the change. **Undo** restores the previous plan. Ctrl+Z does the same. Dismiss keeps the change and hides the panel.
+
+**Plan.** Add task orders, projects, people, and one-off tasks. A new project can be blank or built from a template. The sample includes **Standard test event** (planning, readiness review, execution, data reduction, report writing) and **Analysis package**. The inspector edits people, task orders, projects, tasks, assignments, and dependencies (FS, SS, FF, SF, with lag). Templates are editable from the Plan list.
+
+On the sample, dragging **Project Falcon Ridge** pushes **Kestrel Bay** execution, because that execution starts the day Falcon Ridge execution finishes. Slipping **Project Harbor Line** by 21 days pushes the data package past 30 Apr 2027 and over-allocates L. Nguyen against the Kestrel Bay report. Adding another Standard test event onto TO-1847 crosses that task order's ceiling.
+
+## Data model
+
+One JSON document is the whole plan. `schemaVersion` is `1`. Dates are `YYYY-MM-DD`. Durations and lag are calendar days. A machine-readable copy of this schema is `data/program.schema.json`. The sample file is `data/sample-program.json`. Regenerate that file with `node scripts/build-sample.mjs` if you change the builder.
+
+Ids are unique across the file. A task order contains projects. A project contains tasks and deliverables. Dependencies point at a predecessor task by id and may cross projects and task orders.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "program-sentinel-mesa",
+  "name": "Program Sentinel Mesa",
+  "summary": "Fictional portfolio.",
+  "laborCategories": [
+    { "id": "cat-engineer", "name": "Test engineer", "color": "#1f6f6a" }
+  ],
+  "people": [
+    {
+      "id": "person-rivera",
+      "name": "A. Rivera",
+      "laborCategoryId": "cat-engineer",
+      "weeklyCapacityHours": 40
+    }
+  ],
+  "templates": [
+    {
+      "id": "template-standard-test",
+      "name": "Standard test event",
+      "summary": "Planning through report writing.",
+      "steps": [
+        {
+          "key": "planning",
+          "name": "Planning",
+          "durationDays": 10,
+          "hours": 60,
+          "laborCategoryId": "cat-engineer",
+          "dependsOn": []
+        }
+      ],
+      "deliverables": [
+        { "name": "Test plan", "afterStepKey": "planning", "offsetDays": 0 }
+      ]
+    }
+  ],
+  "taskOrders": [
+    {
+      "id": "to-1847",
+      "number": "TO-1847",
+      "title": "Airborne instrumentation and test support",
+      "pws": "PWS-14 Airborne instrumentation and test operations",
+      "ceilingHours": 960,
+      "fundedHours": 760,
+      "popStart": "2026-10-01",
+      "popEnd": "2027-06-30",
+      "projects": [
+        {
+          "id": "project-falcon-ridge",
+          "name": "Project Falcon Ridge",
+          "code": "FR",
+          "summary": "Two flight-test events.",
+          "popStart": "2026-10-05",
+          "popEnd": "2027-04-30",
+          "ceilingHours": 620,
+          "fundedHours": 500,
+          "tasks": [
+            {
+              "id": "task-fr-exec",
+              "name": "FR-1 test execution",
+              "laborCategoryId": "cat-engineer",
+              "start": "2026-11-05",
+              "durationDays": 10,
+              "hours": 114,
+              "assignments": [{ "personId": "person-rivera", "hours": 42 }],
+              "dependencies": [{ "predecessorId": "task-fr-trr", "type": "FS", "lagDays": 0 }]
+            }
+          ],
+          "deliverables": [
+            {
+              "id": "del-fr-report",
+              "name": "FR-1 test report",
+              "date": "2026-12-08",
+              "linkedTaskId": "task-fr-report"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Field notes:
+
+| Field | Meaning |
+| --- | --- |
+| `ceilingHours` | Hours the task order or project is not allowed to pass. |
+| `fundedHours` | Hours currently funded. The hours view marks this separately from the ceiling. |
+| `popStart`, `popEnd` | Period of performance, inclusive. |
+| `durationDays` | Calendar days, inclusive of the start date. The bar runs through weekends. |
+| `hours` | Planned hours counted against the ceiling. |
+| `assignments` | How those hours are split across people. Unassigned remainder still counts against the ceiling and does not land on a person. |
+| `dependencies.type` | `FS` finish-to-start, `SS` start-to-start, `FF` finish-to-finish, `SF` start-to-finish. |
+| `lagDays` | Calendar days added to the dependency. |
+| `linkedTaskId` | When that task moves, the deliverable moves by the same number of days. |
+
+People load uses assignment hours, spread evenly across weekdays (Monday–Friday) inside the task. A task that falls only on a weekend puts its hours on the start date. Weekly capacity is `weeklyCapacityHours` (40 for a full week, less for part-time). A week starts on Monday.
+
+Import checks `schemaVersion`, dates, numbers, and references. Unknown people, tasks, or labor categories are rejected. Export writes the plan currently in memory, pretty-printed. Loading that file again restores the same plan.
+
+The people CSV columns are: Person, Labor category, Week starting, Allocated hours, Capacity hours, Percent of capacity, Over allocated. Weeks with no hours are omitted.
+
+## Limits, and what v2 could add
+
+- Durations are calendar days. There is no holiday calendar, and dragging a bar does not resize it. Change duration in the inspector.
+- The burn chart is planned hours, not actuals. There is no timekeeping import.
+- The scheduler follows tight dependencies and pushes work that would start too early. It does not level resources or propose a repair.
+- A dependency cycle is reported and then left alone. The board will not spin on it.
+- One browser, one plan. There is no merge.
+- The layout is meant for a desktop window. A narrow window stacks the editor under the timeline.
+- Labor categories have a name and a color. The sample set is enough for new work; the editor does not yet delete a category that people still use.
+
+v2 candidates: a working-day calendar, actuals against the plan, baseline snapshots, a proposed level when someone is over 100%, and resizing a bar to change duration.
