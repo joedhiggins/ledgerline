@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Choose **Load sample data**.
+Open the URL Vite prints. The site is served under `/ledgerline/`, for example `http://localhost:5173/ledgerline/`. Choose **Load sample data**.
 
 ```bash
 npm test
@@ -38,13 +38,13 @@ npm run preview
 
 ## Deploy
 
-The build uses relative asset paths (`base: './'`), so the same `dist/` folder works at a domain root or a GitHub Pages project subpath.
+The repository is [ledgerline](https://origin.cursor.com/git/joseph-higgins/ledgerline.git). Vite's `base` is `/ledgerline/`, which is the GitHub Pages project path for a repository named `ledgerline`.
 
-1. Push the repository to GitHub.
+1. Push `main` to GitHub.
 2. In the repository settings, set Pages to deploy with GitHub Actions.
-3. Merge to `main`. `.github/workflows/pages.yml` installs, tests, builds, and deploys `dist/`.
+3. `.github/workflows/pages.yml` installs, tests, builds, and deploys `dist/` from `main`. The site is served at `https://<user>.github.io/ledgerline/`.
 
-Any other static host works the same way: publish the contents of `dist/` and do not add a backend.
+A host that serves the folder at the domain root needs `base` changed back to `'/'` before `npm run build`. Do not add a backend.
 
 ## What the board does
 

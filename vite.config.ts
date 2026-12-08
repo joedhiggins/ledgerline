@@ -45,7 +45,7 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig({
-  base: './',
+  base: '/ledgerline/',
   plugins: [react(), cspPlugin()],
   build: {
     assetsDir: 'assets',

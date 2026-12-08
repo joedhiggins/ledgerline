@@ -30,6 +30,7 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
+      # Vite base is /ledgerline/, the GitHub Pages project path for this repo.
       - name: Build
         run: npm run build
       - name: Upload site
