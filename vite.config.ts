@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
+import { pagesBase } from './scripts/pages-lib.mjs';
 
 /** Production CSP: the shipped page cannot open network connections. */
 const PRODUCTION_CSP = [
@@ -45,7 +46,8 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig({
-  base: '/ledgerline/',
+  // Previews set VITE_BASE_PATH to /ledgerline/preview/pr-<N>/. Live builds leave it unset.
+  base: pagesBase(process.env.VITE_BASE_PATH),
   plugins: [react(), cspPlugin()],
   build: {
     assetsDir: 'assets',

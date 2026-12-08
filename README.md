@@ -38,13 +38,31 @@ npm run preview
 
 ## Deploy
 
-The repository is [ledgerline](https://origin.cursor.com/git/joseph-higgins/ledgerline.git). Vite's `base` is `/ledgerline/`, which is the GitHub Pages project path for a repository named `ledgerline`.
+The live site is [https://joedhiggins.github.io/ledgerline/](https://joedhiggins.github.io/ledgerline/). That URL serves the production build of `main` and changes when `main` changes. Merging a pull request is the go-live step.
 
-1. Push `main` to GitHub.
-2. In the repository settings, set Pages to deploy with GitHub Actions.
-3. `.github/workflows/pages.yml` installs, tests, builds, and deploys `dist/` from `main`. The site is served at `https://<user>.github.io/ledgerline/`.
+GitHub Pages hosts one site per repository. The Actions deployment is that site, and the files are laid out inside it:
 
-A host that serves the folder at the domain root needs `base` changed back to `'/'` before `npm run build`. Do not add a backend.
+| Path | What it is | Vite `base` |
+| --- | --- | --- |
+| `/` | Build of `main` | `/ledgerline/` |
+| `/preview/pr-<N>/` | Build of pull request N | `/ledgerline/preview/pr-<N>/` |
+
+The `pages-site` branch remembers this tree between runs, so publishing one pull request does not delete the others or the live build. Pages is still built by GitHub Actions (`actions/deploy-pages`), not by "Deploy from a branch". A commit that the Actions `GITHUB_TOKEN` pushes does not start a branch Pages build, so the workflow uploads the assembled tree and deploys that.
+
+Same-repository pull requests run `.github/workflows/preview.yml`:
+
+1. Test the pull request and build it with the preview base path.
+2. Build `main` with `/ledgerline/` and place that build at the root of the tree.
+3. Place the pull request build at `preview/pr-<N>/`, deploy the whole tree, and comment on the pull request with `https://joedhiggins.github.io/ledgerline/preview/pr-<N>/`.
+4. Each later push updates that same URL. Closing the pull request deletes the folder and deploys again.
+
+A push to `main` runs `.github/workflows/pages.yml`, which rebuilds the live root, leaves any remaining previews in place, and deploys. Fork pull requests are not deployed.
+
+`VITE_BASE_PATH` overrides the Vite base. Leave it unset for a local or live build. The production Content-Security-Policy still blocks network connections. There is no backend and no third-party host.
+
+Two repository settings have to allow this. Under Settings → Environments → github-pages → Deployment branches and tags, choose All branches. The preview workflow calls `deploy-pages`, and that environment currently allows only `main`. Under Settings → Actions → General → Workflow permissions, choose Read and write permissions, so the workflow can update `pages-site`. Leave Pages on GitHub Actions. Do not switch the source to `pages-site`: a commit pushed with the Actions token does not start a branch Pages build.
+
+A host that serves the folder at the domain root needs `VITE_BASE_PATH=/` before `npm run build`. Do not add a backend.
 
 ## What the board does
 

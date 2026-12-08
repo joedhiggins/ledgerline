@@ -3,21 +3,25 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
+# One Pages deployment holds the live site at / and any open previews under
+# preview/pr-<N>/. This job rebuilds / from main and leaves those previews.
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: ledgerline-pages
+  cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,27 +30,37 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install
-        run: npm ci
-      - name: Test
-        run: npm test
-      # Vite base is /ledgerline/, the GitHub Pages project path for this repo.
-      - name: Build
-        run: npm run build
-      - name: Upload site
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Install, test, and build
+        env:
+          VITE_BASE_PATH: /ledgerline/
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          npm ci
+          npm test
+          npm run build
+          grep -F 'src="/ledgerline/assets/' dist/index.html
+          if grep -F "/preview/pr-" dist/index.html; then
+            echo "Live build points at a preview path" >&2
+            exit 1
+          fi
+          grep -F "connect-src 'none'" dist/index.html
+      - name: Assemble site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          node scripts/publish-pages.mjs root --dist dist --output site
+          test -f site/index.html
+          if grep -F "/preview/pr-" site/index.html; then
+            echo "Live index.html points at a preview" >&2
+            exit 1
+          fi
+          grep -F "connect-src 'none'" site/index.html
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
-
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
+          path: site
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
