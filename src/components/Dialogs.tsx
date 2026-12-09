@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { todayIso } from '../logic/dates';
 import { suggestCode, uid } from '../logic/format';
 import { addPerson, addProject, addTask, addTaskOrder } from '../logic/mutate';
+import type { TaskCycle } from '../types';
 import { useStore } from '../store';
+import { AutoHoursControl, CycleField } from './AutoHours';
 import { deleteSelection } from './Inspector';
 
 export function Dialogs() {
@@ -289,6 +291,7 @@ function AddTask({ projectId }: { projectId: string }) {
   const [start, setStart] = useState(project?.popStart ?? todayIso());
   const [durationDays, setDurationDays] = useState(5);
   const [hours, setHours] = useState(40);
+  const [cycle, setCycle] = useState<TaskCycle | undefined>(undefined);
   const [laborCategoryId, setLaborCategoryId] = useState(program?.laborCategories[0]?.id ?? '');
   const [personId, setPersonId] = useState('');
   if (!program || !project) return null;
@@ -296,9 +299,11 @@ function AddTask({ projectId }: { projectId: string }) {
     <Modal title="Add task" onClose={closeDialog}>
       <p className="muted">{project.name}</p>
       <label className="field">Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <CycleField name={name} cycle={cycle} onChange={setCycle} />
       <label className="field">Start<input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
       <label className="field">Duration (calendar days)<input type="number" min={1} value={durationDays} onChange={(event) => setDurationDays(Number(event.target.value))} /></label>
       <label className="field">Hours<input type="number" min={0} value={hours} onChange={(event) => setHours(Number(event.target.value))} /></label>
+      <AutoHoursControl start={start} durationDays={durationDays} name={name} cycle={cycle} onApply={setHours} />
       <label className="field">Labor category
         <select value={laborCategoryId} onChange={(event) => setLaborCategoryId(event.target.value)}>
           <option value="">Uncategorized</option>
@@ -332,6 +337,7 @@ function AddTask({ projectId }: { projectId: string }) {
               hours: Math.max(0, hours),
               assignments: personId ? [{ personId, hours: Math.max(0, hours) }] : [],
               dependencies: [],
+              ...(cycle ? { cycle } : {}),
             }));
             setSelection({ kind: 'task', id });
             closeDialog();

@@ -210,7 +210,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   color: var(--ink);
 }
 .spacer { flex: 1; }
-.legend { display: flex; gap: 12px; align-items: center; color: var(--ink-soft); font-size: 12px; }
+.legend { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--ink-soft); font-size: 12px; }
 .swatch { width: 12px; height: 8px; display: inline-block; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .swatch.pop { background: repeating-linear-gradient(-45deg, #d5dbe3, #d5dbe3 2px, #b7c3d1 2px, #b7c3d1 4px); }
 .swatch.mile { width: 8px; height: 8px; background: var(--brass); transform: rotate(45deg); }
@@ -296,7 +296,18 @@ button.diamond { padding: 0; line-height: 0; }
   white-space: nowrap;
   cursor: grab;
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  touch-action: none;
 }
+.gantt-scroll.dragging { touch-action: none; overflow: hidden; }
+.project-bar .segments { display: none; position: absolute; inset: 0; }
+.project-bar.collapsed { padding: 0; background: #e4ebe6; color: #1a3148; }
+.project-bar.collapsed .segments { display: block; }
+.project-bar.collapsed .bar-caption { display: none; }
+.segment { position: absolute; top: 0; height: 100%; pointer-events: none; }
+.bar-caption { position: relative; z-index: 1; }
+.bar-diamonds { display: none; }
+.gantt-row.collapsed .bar-diamonds { display: block; position: absolute; inset: 0; z-index: 2; }
+.bar-diamonds .diamond { pointer-events: auto; }
 .bar:active { cursor: grabbing; }
 .bar.project-bar { background: var(--navy-2); }
 .bar.ghost {
@@ -495,4 +506,20 @@ button.diamond { padding: 0; line-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
+}
+
+@page { size: landscape; margin: 10mm; }
+
+@media print {
+  .topbar, .banner, .strip, .viewtabs, .inspector, .impact, .status, .skip, .drop-mask { display: none !important; }
+  .toolbar > :not(.legend) { display: none !important; }
+  .legend { display: flex !important; }
+  .app, .workspace, .main, .viewbody, .gantt, .gantt-scroll { display: block !important; height: auto !important; overflow: visible !important; }
+  .gantt-label { position: static; }
+  .gantt-row.task, .gantt-row.milestones { display: none !important; }
+  .gantt-row.project .bar-diamonds { display: block !important; position: absolute; inset: 0; z-index: 2; }
+  .project-bar .segments { display: block !important; }
+  .project-bar { padding: 0 !important; background: #e4ebe6 !important; color: #1a3148 !important; }
+  .project-bar .bar-caption { display: none !important; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

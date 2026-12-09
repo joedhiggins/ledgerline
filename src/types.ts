@@ -13,6 +13,8 @@ export interface Assignment {
   hours: number;
 }
 
+export type TaskCycle = 'planning' | 'reporting' | 'execution' | 'other';
+
 export interface Task {
   id: string;
   name: string;
@@ -22,6 +24,8 @@ export interface Task {
   hours: number;
   assignments: Assignment[];
   dependencies: Dependency[];
+  /** Omitted on older files. The board infers it from the task name. */
+  cycle?: TaskCycle;
   notes?: string;
 }
 

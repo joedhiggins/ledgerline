@@ -285,7 +285,8 @@
                   "hours": 55
                 }
               ],
-              "dependencies": []
+              "dependencies": [],
+              "cycle": "planning"
             },
             {
               "id": "task-fr-trr",
@@ -306,7 +307,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "planning"
             },
             {
               "id": "task-fr-exec",
@@ -336,7 +338,8 @@
                   "lagDays": 0
                 }
               ],
-              "notes": "Captive-carry window. A. Rivera is also booked to the Kestrel Bay checkout this week."
+              "notes": "Captive-carry window. A. Rivera is also booked to the Kestrel Bay checkout this week.",
+              "cycle": "execution"
             },
             {
               "id": "task-fr-data",
@@ -357,7 +360,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "other"
             },
             {
               "id": "task-fr-report",
@@ -378,7 +382,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             },
             {
               "id": "task-fr2-plan",
@@ -399,7 +404,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "planning"
             },
             {
               "id": "task-fr2-trr",
@@ -420,7 +426,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "planning"
             },
             {
               "id": "task-fr2-exec",
@@ -449,7 +456,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "execution"
             },
             {
               "id": "task-fr2-data",
@@ -470,7 +478,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "other"
             },
             {
               "id": "task-fr2-report",
@@ -491,7 +500,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             }
           ],
           "deliverables": [
@@ -550,7 +560,8 @@
                   "hours": 28
                 }
               ],
-              "dependencies": []
+              "dependencies": [],
+              "cycle": "planning"
             },
             {
               "id": "task-kb-trr",
@@ -571,7 +582,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "planning"
             },
             {
               "id": "task-kb-check",
@@ -587,7 +599,8 @@
                 }
               ],
               "dependencies": [],
-              "notes": "Runs in parallel with Falcon Ridge execution and shares A. Rivera."
+              "notes": "Runs in parallel with Falcon Ridge execution and shares A. Rivera.",
+              "cycle": "other"
             },
             {
               "id": "task-kb-exec",
@@ -618,7 +631,8 @@
                   "lagDays": 0
                 }
               ],
-              "notes": "Starts the day Falcon Ridge execution finishes. Shifting Falcon Ridge pushes this task."
+              "notes": "Starts the day Falcon Ridge execution finishes. Shifting Falcon Ridge pushes this task.",
+              "cycle": "execution"
             },
             {
               "id": "task-kb-data",
@@ -639,7 +653,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "other"
             },
             {
               "id": "task-kb-report",
@@ -660,7 +675,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             }
           ],
           "deliverables": [
@@ -719,7 +735,8 @@
                   "hours": 48
                 }
               ],
-              "dependencies": []
+              "dependencies": [],
+              "cycle": "planning"
             },
             {
               "id": "task-hl-trr",
@@ -740,7 +757,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "planning"
             },
             {
               "id": "task-hl-exec",
@@ -765,7 +783,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "execution"
             },
             {
               "id": "task-hl-data",
@@ -786,7 +805,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "other"
             },
             {
               "id": "task-hl-report",
@@ -807,7 +827,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             },
             {
               "id": "task-hl-pack",
@@ -829,7 +850,8 @@
                   "lagDays": 0
                 }
               ],
-              "notes": "Sits near the end of the period of performance. A three-week slip pushes it outside."
+              "notes": "Sits near the end of the period of performance. A three-week slip pushes it outside.",
+              "cycle": "other"
             }
           ],
           "deliverables": [
@@ -888,7 +910,8 @@
                   "hours": 20
                 }
               ],
-              "dependencies": []
+              "dependencies": [],
+              "cycle": "other"
             },
             {
               "id": "task-ng-an",
@@ -910,7 +933,8 @@
                   "lagDays": 0
                 }
               ],
-              "notes": "Overlaps Falcon Ridge and Kestrel Bay data reduction on J. Chen."
+              "notes": "Overlaps Falcon Ridge and Kestrel Bay data reduction on J. Chen.",
+              "cycle": "other"
             },
             {
               "id": "task-ng-rep",
@@ -931,7 +955,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             },
             {
               "id": "task-ng-brief",
@@ -952,7 +977,8 @@
                   "type": "FS",
                   "lagDays": 0
                 }
-              ]
+              ],
+              "cycle": "reporting"
             }
           ],
           "deliverables": [
