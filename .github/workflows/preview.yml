@@ -284,7 +284,7 @@ jobs:
 
   comment:
     needs: [deploy, verify]
-    if: needs.deploy.result == 'success' && needs.verify.result == 'success'
+    if: ${{ always() && needs.deploy.result == 'success' && needs.verify.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
