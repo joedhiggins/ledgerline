@@ -405,6 +405,20 @@
         }
       }
     },
+    "fundsImportRow": {
+      "description": "One funds status row for the Funds tab CSV or JSON import. Headers ignore case, spaces, and underscores. Money may include $, thousands separators, and parentheses for negatives. Derived columns such as balance, percent, forecast, and under/overrun are ignored. task_order matches an existing task order id, number, or title. as_of is YYYY-MM-DD or M/D/YYYY. A file is an array of these rows, or an object with a rows or funds array. See docs/samples/funds-sample.csv.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["task_order", "funded_cost", "funded_fee", "invoiced", "incurred_not_billed", "as_of"],
+      "properties": {
+        "task_order": { "type": "string", "minLength": 1 },
+        "funded_cost": { "type": ["number", "string"] },
+        "funded_fee": { "type": ["number", "string"] },
+        "invoiced": { "type": ["number", "string"] },
+        "incurred_not_billed": { "type": ["number", "string"] },
+        "as_of": { "type": "string" }
+      }
+    },
     "presetTask": {
       "type": "object",
       "additionalProperties": false,

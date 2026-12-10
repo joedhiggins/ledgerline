@@ -1,9 +1,14 @@
+import { useRef, useState } from 'react';
 import { formatShort } from '../logic/dates';
+import { applyFundsImport, parseFundsText, previewFundsImport, type FundsParse, type FundsPreviewRow } from '../logic/funds-import';
 import { formatMoney, formatRatio, percentBand, taskOrderFigures, type FundsFigures } from '../logic/funds';
+import { replaceProgramFields } from '../logic/mutate';
 import { useStore } from '../store';
 
 export function FundsView() {
-  const { program } = useStore();
+  const { program, apply } = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<{ name: string; parsed: FundsParse; rows: FundsPreviewRow[] } | null>(null);
   if (!program) return null;
   const rows = program.taskOrders.map((taskOrder) => ({
     id: taskOrder.id,
@@ -39,10 +44,65 @@ export function FundsView() {
 
   return (
     <div className="funds" data-testid="funds-view">
+      <div className="toolbar">
+        <button type="button" onClick={() => fileRef.current?.click()}>Import funds</button>
+        <span className="muted">CSV or JSON, one row per task order. Parsed in this browser. Nothing is uploaded.</span>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".csv,.json,text/csv,application/json"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const parsed = parseFundsText(String(reader.result ?? ''), file.name);
+              setPreview({ name: file.name, parsed, rows: previewFundsImport(program, parsed.rows) });
+            };
+            reader.readAsText(file);
+          }}
+        />
+      </div>
       <p className="muted">
         Forecast is assigned hours after each task order's as-of Sunday, through the task end or the period of performance, whichever is earlier, times that person's hourly rate.
         A negative projected balance is an overrun.
       </p>
+      {preview && (
+        <div className="funds-preview" data-testid="funds-preview">
+          <h3>Preview {preview.name}</h3>
+          {preview.parsed.errors.length > 0 ? (
+            <ul>{preview.parsed.errors.map((error) => <li key={error}>{error}</li>)}</ul>
+          ) : (
+            <>
+              <p>As of { [...new Set(preview.rows.map((row) => row.asOf))].join(', ') || '—' }.</p>
+              <ul>
+                {preview.rows.map((row) => (
+                  <li key={`${row.line}-${row.taskOrderKey}`}>
+                    {row.status === 'unmatched' ? 'Unmatched' : row.status === 'changed' ? 'Changed' : 'Unchanged'}
+                    {' '}{row.label ?? row.taskOrderKey}. {row.detail}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="dialog-actions">
+            <button type="button" onClick={() => setPreview(null)}>Cancel</button>
+            <button
+              type="button"
+              className="primary"
+              disabled={preview.parsed.errors.length > 0 || !preview.rows.some((row) => row.status !== 'unmatched')}
+              onClick={() => {
+                apply(replaceProgramFields(program, applyFundsImport(program, preview.parsed.rows), `Imported funds from ${preview.name}`));
+                setPreview(null);
+              }}
+            >
+              Apply funds
+            </button>
+          </div>
+        </div>
+      )}
       <div className="funds-scroll">
         <table className="funds-table">
           <thead>

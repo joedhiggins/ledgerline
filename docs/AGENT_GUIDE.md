@@ -33,6 +33,25 @@ To build or edit a baseline from a performance work statement or a schedule:
 
 Do not add fields the schema does not list.
 
+## Import a funds status
+
+The Funds tab can take a local CSV or JSON file. The browser reads it with a file picker. Nothing is uploaded. `docs/samples/funds-sample.csv` is a fictional example. `docs/data-schema.json` defines the row under `$defs/fundsImportRow`.
+
+One row per task order. Required columns:
+
+| Column | Meaning |
+| --- | --- |
+| `task_order` | Existing task order id, number, or title. |
+| `funded_cost` | Funded cost. |
+| `funded_fee` | Funded fee. |
+| `invoiced` | Amount invoiced. |
+| `incurred_not_billed` | Incurred and not billed. |
+| `as_of` | Sunday before the status report, `YYYY-MM-DD` or `M/D/YYYY`. |
+
+Headers ignore case, spaces, and underscores. Money may include `$`, thousands separators, and parentheses for negatives. Derived columns such as balance, percents, forecast, and under/overrun are ignored. The board shows matched, unmatched, and changed rows, and the as-of dates, before anything is stored.
+
+JSON is an array of those objects, or `{ "rows": [ ... ] }`. Use the same field names.
+
 ## Validate
 
 Check the file against `docs/data-schema.json` before handing it back. A local check is enough. The board runs the same rules on import and shows the first problem with a path, for example `taskOrders[0].funds.asOf must be a YYYY-MM-DD date.` Fix that and import again.
