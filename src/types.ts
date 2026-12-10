@@ -49,6 +49,15 @@ export interface Project {
   deliverables: Deliverable[];
 }
 
+export interface TaskOrderFunds {
+  fundedCost: number;
+  fundedFee: number;
+  invoiced: number;
+  incurredNotBilled: number;
+  /** Sunday before the status report. Forecast starts the next day. */
+  asOf: string;
+}
+
 export interface TaskOrder {
   id: string;
   number: string;
@@ -59,6 +68,7 @@ export interface TaskOrder {
   popStart: string;
   popEnd: string;
   projects: Project[];
+  funds?: TaskOrderFunds;
 }
 
 export interface Person {
@@ -66,7 +76,39 @@ export interface Person {
   name: string;
   laborCategoryId: string;
   weeklyCapacityHours: number;
+  /** Hours on one weekday. When omitted, weekly capacity divided by five is used. */
+  dailyCapacityHours?: number;
+  hourlyRate?: number;
   notes?: string;
+}
+
+export interface PresetDependency {
+  predecessorIndex: number;
+  type: DependencyType;
+  lagDays: number;
+}
+
+export interface PresetTask {
+  name: string;
+  laborCategoryId: string;
+  offsetDays: number;
+  durationDays: number;
+  hours: number;
+  cycle?: TaskCycle;
+  dependencies: PresetDependency[];
+}
+
+export interface PresetDeliverable {
+  name: string;
+  offsetDays: number;
+  linkedTaskIndex?: number;
+}
+
+export interface ProjectPreset {
+  id: string;
+  name: string;
+  tasks: PresetTask[];
+  deliverables: PresetDeliverable[];
 }
 
 export interface LaborCategory {
@@ -113,6 +155,7 @@ export interface Program {
   people: Person[];
   templates: TaskTemplate[];
   taskOrders: TaskOrder[];
+  presets?: ProjectPreset[];
 }
 
 export type TaskOrderPatch = Partial<Omit<TaskOrder, 'id' | 'projects'>>;

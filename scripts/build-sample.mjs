@@ -26,14 +26,14 @@ const categories = [
 ];
 
 const people = [
-  { id: 'person-rivera', name: 'A. Rivera', laborCategoryId: 'cat-engineer', weeklyCapacityHours: 40 },
-  { id: 'person-okonkwo', name: 'M. Okonkwo', laborCategoryId: 'cat-director', weeklyCapacityHours: 40 },
-  { id: 'person-chen', name: 'J. Chen', laborCategoryId: 'cat-analyst', weeklyCapacityHours: 40 },
-  { id: 'person-patel', name: 'S. Patel', laborCategoryId: 'cat-systems', weeklyCapacityHours: 32, notes: 'Part-time systems engineer. Capacity is 32 hours a week.' },
-  { id: 'person-nguyen', name: 'L. Nguyen', laborCategoryId: 'cat-writer', weeklyCapacityHours: 40 },
-  { id: 'person-alvarez', name: 'R. Alvarez', laborCategoryId: 'cat-tech', weeklyCapacityHours: 40 },
-  { id: 'person-okada', name: 'D. Okada', laborCategoryId: 'cat-instrument', weeklyCapacityHours: 40 },
-  { id: 'person-brooks', name: 'C. Brooks', laborCategoryId: 'cat-planner', weeklyCapacityHours: 20, notes: 'Part-time planner. Capacity is 20 hours a week.' },
+  { id: 'person-rivera', name: 'A. Rivera', laborCategoryId: 'cat-engineer', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 125 },
+  { id: 'person-okonkwo', name: 'M. Okonkwo', laborCategoryId: 'cat-director', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 165 },
+  { id: 'person-chen', name: 'J. Chen', laborCategoryId: 'cat-analyst', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 140 },
+  { id: 'person-patel', name: 'S. Patel', laborCategoryId: 'cat-systems', weeklyCapacityHours: 32, dailyCapacityHours: 6.4, hourlyRate: 150, notes: 'Part-time systems engineer. Capacity is 6.4 hours a day.' },
+  { id: 'person-nguyen', name: 'L. Nguyen', laborCategoryId: 'cat-writer', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 115 },
+  { id: 'person-alvarez', name: 'R. Alvarez', laborCategoryId: 'cat-tech', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 95 },
+  { id: 'person-okada', name: 'D. Okada', laborCategoryId: 'cat-instrument', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 110 },
+  { id: 'person-brooks', name: 'C. Brooks', laborCategoryId: 'cat-planner', weeklyCapacityHours: 20, dailyCapacityHours: 4, hourlyRate: 100, notes: 'Part-time planner. Capacity is 4 hours a day.' },
 ];
 
 function task(spec) {
@@ -370,6 +370,7 @@ const program = {
       fundedHours: 760,
       popStart: '2026-10-01',
       popEnd: '2027-06-30',
+      funds: { fundedCost: 220000, fundedFee: 22000, invoiced: 70000, incurredNotBilled: 18000, asOf: '2026-12-06' },
       projects: [
         {
           id: 'project-falcon-ridge',
@@ -416,6 +417,7 @@ const program = {
       fundedHours: 360,
       popStart: '2026-09-01',
       popEnd: '2027-04-30',
+      funds: { fundedCost: 140000, fundedFee: 14000, invoiced: 50000, incurredNotBilled: 12000, asOf: '2026-12-06' },
       projects: [
         {
           id: 'project-harbor-line',
@@ -444,6 +446,7 @@ const program = {
       fundedHours: 160,
       popStart: '2026-08-03',
       popEnd: '2027-02-27',
+      funds: { fundedCost: 12000, fundedFee: 1200, invoiced: 6000, incurredNotBilled: 3000, asOf: '2026-12-06' },
       projects: [
         {
           id: 'project-northglass',
@@ -460,6 +463,21 @@ const program = {
             deliverable('del-ng-brief', 'NG briefing package', ngBrief),
           ],
         },
+      ],
+    },
+  ],
+  presets: [
+    {
+      id: 'preset-ridgeback',
+      name: 'Ridgeback range support',
+      tasks: [
+        { name: 'Planning', laborCategoryId: 'cat-planner', offsetDays: 0, durationDays: 10, hours: 40, cycle: 'planning', dependencies: [] },
+        { name: 'Sensor checkout', laborCategoryId: 'cat-engineer', offsetDays: 10, durationDays: 5, hours: 40, cycle: 'execution', dependencies: [{ predecessorIndex: 0, type: 'FS', lagDays: 0 }] },
+        { name: 'Support report', laborCategoryId: 'cat-writer', offsetDays: 15, durationDays: 5, hours: 24, cycle: 'reporting', dependencies: [{ predecessorIndex: 1, type: 'FS', lagDays: 0 }] },
+      ],
+      deliverables: [
+        { name: 'Checkout note', offsetDays: 14, linkedTaskIndex: 1 },
+        { name: 'Range support report', offsetDays: 19, linkedTaskIndex: 2 },
       ],
     },
   ],

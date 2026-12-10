@@ -1,5 +1,34 @@
 const STORAGE_KEY = 'ledgerline.collapsed.v1';
 
+export function collapseGantt(
+  state: Record<string, boolean>,
+  taskOrderIds: string[],
+  projectIds: string[],
+  level: 'task-orders' | 'projects' | 'expanded',
+): Record<string, boolean> {
+  const next = { ...state };
+  for (const id of [...taskOrderIds, ...projectIds]) delete next[id];
+  if (level === 'task-orders') {
+    for (const id of taskOrderIds) next[id] = true;
+  } else if (level === 'projects') {
+    for (const id of projectIds) next[id] = true;
+  }
+  return next;
+}
+
+export function collapsePeople(
+  state: Record<string, boolean>,
+  personIds: string[],
+  collapsed: boolean,
+): Record<string, boolean> {
+  const next = { ...state };
+  for (const id of personIds) {
+    if (collapsed) next[id] = true;
+    else delete next[id];
+  }
+  return next;
+}
+
 export function toggleCollapsed(state: Record<string, boolean>, id: string): Record<string, boolean> {
   return { ...state, [id]: !state[id] };
 }

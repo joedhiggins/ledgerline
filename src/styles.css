@@ -218,6 +218,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .gantt-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
 .gantt-canvas { position: relative; }
 .gantt-row { display: flex; height: var(--row); border-bottom: 1px solid #eee8dc; }
+.lane-bar { padding: 0; overflow: hidden; cursor: pointer; }
+.lane-bar .segments { display: block; position: absolute; inset: 0; }
+.diamond.lane-diamond { transform: translate(-5px, 0) rotate(45deg); z-index: 3; }
 .gantt-row.to { background: #e7eef3; font-weight: 650; }
 .gantt-row.project { background: #f3f0e7; }
 .gantt-row.selected { background: #efe2c6; }
@@ -434,6 +437,8 @@ button.diamond { padding: 0; line-height: 0; }
   background: #fbf8f2;
   padding: 10px 14px 14px;
 }
+.move-modes { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; border: 0; margin: 0; padding: 0 0 8px; }
+.move-modes legend { font-size: 12px; padding: 0; }
 .impact-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .impact-head h2 { margin: 0; font-size: 15px; }
 .impact-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; margin-top: 8px; }
@@ -500,6 +505,17 @@ button.diamond { padding: 0; line-height: 0; }
   box-shadow: var(--shadow);
 }
 .boot { padding: 24px; }
+.day-flag { position: absolute; top: 4px; width: 3px; height: 26px; background: var(--red); opacity: 0.45; pointer-events: none; }
+.funds { padding: 12px; overflow: auto; }
+.funds-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.funds-table th, .funds-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: right; white-space: nowrap; }
+.funds-table td:first-child, .funds-table th:first-child { text-align: left; }
+.funds-table tr.totals { font-weight: 700; }
+.pct.ok { background: #d9efe4; }
+.pct.warn { background: #f6e6c6; }
+.pct.bad { background: #f6d6d1; color: var(--red); }
+.bad { color: var(--red); }
+.preset-list { display: flex; gap: 12px; flex-wrap: wrap; list-style: none; margin: 0; padding: 8px 12px; }
 
 @media (max-width: 1100px) {
   .workspace { flex-direction: column; }

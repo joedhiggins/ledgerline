@@ -1,27 +1,70 @@
 import { formatShort } from '../logic/dates';
+import { formatMoney } from '../logic/funds';
 import { warningText } from '../logic/messages';
 import { useStore } from '../store';
 
 export function ImpactPanel() {
-  const { impact, dismissImpact, undo, showPrevious, setShowPrevious } = useStore();
-  if (!impact) return null;
-  const conflicts = impact.warnings;
+  const { impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
+  if (!impact && !pendingMove) return null;
+  const conflicts = impact?.warnings ?? [];
   return (
     <section className="impact" data-testid="impact-panel" aria-live="polite">
       <div className="impact-head">
-        <h2>Impact · {impact.action}</h2>
+        <h2>Impact{impact ? ` · ${impact.action}` : ''}</h2>
         <span className="muted">
-          {impact.moves.length} tasks moved · {impact.deliverableMoves.length} deliverables moved · {conflicts.length} conflicts
+          {impact ? `${impact.moves.length} tasks moved · ${impact.deliverableMoves.length} deliverables moved · ${conflicts.length} conflicts` : 'Choose how far this move reaches.'}
         </span>
         <span className="spacer" />
         <label className="check">
           <input type="checkbox" checked={showPrevious} onChange={(event) => setShowPrevious(event.target.checked)} />
           Show previous dates
         </label>
-        <button type="button" className="primary" data-testid="undo" onClick={undo}>Undo</button>
-        <button type="button" onClick={dismissImpact}>Dismiss</button>
+        {pendingMove ? (
+          <>
+            <button type="button" className="primary" data-testid="confirm-move" onClick={confirmMove}>Confirm</button>
+            <button type="button" data-testid="cancel-move" onClick={cancelMove}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="primary" data-testid="undo" onClick={undo}>Undo</button>
+            <button type="button" onClick={dismissImpact}>Dismiss</button>
+          </>
+        )}
       </div>
-      <div className="impact-grid">
+      {pendingMove && (
+        <fieldset className="move-modes" data-testid="move-modes">
+          <legend>Move</legend>
+          {([
+            ['item', 'This item only'],
+            ['dependents', 'With dependents'],
+            ['connected', 'All connected'],
+            ['future', 'All future in this project'],
+          ] as const).map(([mode, label]) => (
+            <label key={mode} className="check">
+              <input
+                type="radio"
+                name="move-mode"
+                data-testid={`move-mode-${mode}`}
+                checked={pendingMove.mode === mode}
+                onChange={() => setMoveMode(mode)}
+              />
+              {label}
+            </label>
+          ))}
+          {pendingMove.mode === 'future' && (
+            <label className="check">
+              <input
+                type="checkbox"
+                data-testid="include-other-projects"
+                checked={pendingMove.includeOtherProjects}
+                onChange={(event) => setIncludeOtherProjects(event.target.checked)}
+              />
+              Include other projects
+            </label>
+          )}
+        </fieldset>
+      )}
+      {impact && <div className="impact-grid">
         <div>
           <h3>Conflicts</h3>
           {conflicts.length === 0 ? (
@@ -47,6 +90,19 @@ export function ImpactPanel() {
           )}
         </div>
         <div>
+          <h3>Funds</h3>
+          {impact.funds.length === 0 ? <p className="muted">No change in projected under or overrun.</p> : (
+            <ul>
+              {impact.funds.map((row) => {
+                const delta = row.afterProjected - row.beforeProjected;
+                return (
+                  <li key={row.taskOrderId} className={row.afterProjected < -0.5 ? 'bad' : undefined}>
+                    {row.number}: projected {formatMoney(row.beforeProjected)} → {formatMoney(row.afterProjected)} ({delta < -0.5 ? formatMoney(delta) : `+${formatMoney(delta)}`})
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <h3>What moved</h3>
           <ul>
             {impact.moves.map((move) => (
@@ -65,7 +121,7 @@ export function ImpactPanel() {
             ))}
           </ul>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

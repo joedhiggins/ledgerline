@@ -1,4 +1,5 @@
 import { taskEnd } from './dates';
+import { fundsDeltas, type FundsDelta } from './funds';
 import { loadPercent, personWeekLoads, timelineWeeks } from './load';
 import { findDeliverable, findTask, plannedHours } from './tree';
 import type { Program, Task } from '../types';
@@ -89,6 +90,7 @@ export interface ImpactReport {
   deliverableMoves: MovedDeliverable[];
   warnings: ImpactWarning[];
   resolved: ResolvedLoad[];
+  funds: FundsDelta[];
   stable: boolean;
 }
 
@@ -415,5 +417,5 @@ export function analyzeImpact(
   };
   warnings.sort((a, b) => rank[a.kind] - rank[b.kind]);
 
-  return { action, moves, deliverableMoves, warnings, resolved, stable };
+  return { action, moves, deliverableMoves, warnings, resolved, funds: fundsDeltas(before, after), stable };
 }

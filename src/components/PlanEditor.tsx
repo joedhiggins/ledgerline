@@ -10,6 +10,7 @@ export function PlanEditor() {
       <div className="plan-toolbar">
         <button type="button" className="primary" onClick={() => openDialog({ type: 'add-task-order' })}>Add task order</button>
         <button type="button" onClick={() => openDialog({ type: 'add-project' })}>Add project</button>
+        <button type="button" onClick={() => openDialog({ type: 'project-from-preset' })}>New project from preset</button>
         <button type="button" onClick={() => openDialog({ type: 'add-person' })}>Add person</button>
         <button
           type="button"
@@ -22,6 +23,16 @@ export function PlanEditor() {
           New from template
         </button>
       </div>
+      {(program.presets ?? []).length > 0 && (
+        <ul className="preset-list">
+          {(program.presets ?? []).map((preset) => (
+            <li key={preset.id}>
+              <span>{preset.name}</span>
+              <button type="button" onClick={() => openDialog({ type: 'rename-preset', presetId: preset.id })}>Rename or delete</button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="plan-scroll tree" data-testid="plan-editor">
         <section className="tree-section">
           <h2>Task orders</h2>

@@ -78,7 +78,7 @@ export interface RelaxResult {
  * Direct tasks stay on the start the caller set, unless a predecessor forbids it.
  * A successor that was tight against a predecessor follows that predecessor.
  */
-export function relaxSchedule(before: Task[], after: Task[], directIds: Set<string>): RelaxResult {
+export function relaxSchedule(before: Task[], after: Task[], directIds: Set<string>, followDependents = true): RelaxResult {
   const beforeById = new Map(before.map((task) => [task.id, task]));
   const tasks = after.map(cloneTask);
   const snug = new Set<string>();
@@ -112,6 +112,7 @@ export function relaxSchedule(before: Task[], after: Task[], directIds: Set<stri
           pred.start !== predBefore.start ||
           taskEnd(pred.start, pred.durationDays) !== taskEnd(predBefore.start, predBefore.durationDays);
         if (
+          followDependents &&
           !directIds.has(task.id) &&
           predChanged &&
           snug.has(dependencyKey(pred.id, task.id, dep.type))
@@ -124,8 +125,10 @@ export function relaxSchedule(before: Task[], after: Task[], directIds: Set<stri
         desired = follow.reduce((a, b) => (a > b ? a : b));
       }
       let next = desired;
-      for (const floor of floors) {
-        if (next < floor) next = floor;
+      if (followDependents || directIds.has(task.id)) {
+        for (const floor of floors) {
+          if (next < floor) next = floor;
+        }
       }
       if (next !== task.start) {
         task.start = next;

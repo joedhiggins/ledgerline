@@ -20,16 +20,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout pull request
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: pr
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.ref }}
           path: live
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -62,19 +62,19 @@ jobs:
           fi
           grep -F "connect-src 'none'" dist/index.html
       - name: Upload preview build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: preview-dist
           path: pr/dist
           retention-days: 1
       - name: Upload live build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-dist
           path: live/dist
           retention-days: 1
 
-  deploy:
+  assemble:
     needs: verify
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -82,23 +82,23 @@ jobs:
       contents: write
       pages: write
       id-token: write
-      pull-requests: write
+      actions: read
+      pull-requests: read
     concurrency:
       group: ledgerline-pages
       cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/preview/pr-${{ github.event.number }}/
+    outputs:
+      uploaded: ${{ steps.upload.conclusion == 'success' }}
     steps:
       - name: Checkout scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Download builds
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: preview-dist
           path: preview-dist
       - name: Download live build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: live-dist
           path: live-dist
@@ -128,6 +128,7 @@ jobs:
             --root-dist live-dist \
             --output site
           test -f site/index.html
+          test -f site/.nojekyll
           test -f "site/preview/pr-${{ github.event.number }}/index.html"
           if grep -F "/preview/pr-" site/index.html; then
             echo "Live index.html points at a preview" >&2
@@ -137,16 +138,38 @@ jobs:
           grep -F "connect-src 'none'" site/index.html
           grep -F "connect-src 'none'" "site/preview/pr-${{ github.event.number }}/index.html"
       - name: Upload Pages artifact
+        id: upload
         if: env.skip != 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true
+
+  deploy:
+    needs: assemble
+    if: needs.assemble.outputs.uploaded == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
+      pull-requests: write
+      contents: read
+    concurrency:
+      group: ledgerline-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/preview/pr-${{ github.event.number }}/
+    steps:
+      # deploy-pages lists artifacts immediately. In the upload job that list is
+      # often still empty (actions/deploy-pages#451), so this is a later job.
       - name: Deploy
-        if: env.skip != 'true'
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+      - name: Checkout scripts
+        uses: actions/checkout@v7
       - name: Comment with preview URL
-        if: env.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.number }}
@@ -158,18 +181,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pages: write
-      id-token: write
-      pull-requests: write
+      actions: read
+      pull-requests: read
     concurrency:
       group: ledgerline-pages
       cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+      comment: ${{ steps.publish.outputs.comment }}
     steps:
       - name: Checkout scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Remove preview folder
         id: publish
         env:
@@ -190,19 +212,48 @@ jobs:
             echo "comment=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          test -f site/.nojekyll
           printf '%s\n' "$result" >> "$GITHUB_OUTPUT"
           echo "comment=true" >> "$GITHUB_OUTPUT"
       - name: Upload Pages artifact
         if: steps.publish.outputs.published == 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true
+
+  remove-deploy:
+    needs: remove
+    if: needs.remove.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
+    concurrency:
+      group: ledgerline-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      # Same job boundary as the open-pull-request deploy. The removal upload
+      # is named github-pages; this job lists it after that upload has finished.
       - name: Deploy
-        if: steps.publish.outputs.published == 'true'
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+
+  remove-comment:
+    needs: [remove, remove-deploy]
+    if: ${{ !cancelled() && needs.remove.outputs.comment == 'true' && (needs.remove.outputs.published != 'true' || needs.remove-deploy.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v7
       - name: Comment that the preview was removed
-        if: steps.publish.outputs.comment == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.number }}

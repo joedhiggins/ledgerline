@@ -11,22 +11,22 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: ledgerline-pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  assemble:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      uploaded: ${{ steps.upload.conclusion == 'success' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -52,15 +52,29 @@ jobs:
         run: |
           node scripts/publish-pages.mjs root --dist dist --output site
           test -f site/index.html
+          test -f site/.nojekyll
           if grep -F "/preview/pr-" site/index.html; then
             echo "Live index.html points at a preview" >&2
             exit 1
           fi
           grep -F "connect-src 'none'" site/index.html
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        id: upload
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true
+
+  deploy:
+    needs: assemble
+    if: needs.assemble.outputs.uploaded == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # deploy-pages lists artifacts immediately. In the upload job that list is
+      # often still empty (actions/deploy-pages#451), so this is a later job.
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

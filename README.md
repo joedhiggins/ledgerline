@@ -47,14 +47,14 @@ GitHub Pages hosts one site per repository. The Actions deployment is that site,
 | `/` | Build of `main` | `/ledgerline/` |
 | `/preview/pr-<N>/` | Build of pull request N | `/ledgerline/preview/pr-<N>/` |
 
-The `pages-site` branch remembers this tree between runs, so publishing one pull request does not delete the others or the live build. Pages is still built by GitHub Actions (`actions/deploy-pages`), not by "Deploy from a branch". A commit that the Actions `GITHUB_TOKEN` pushes does not start a branch Pages build, so the workflow uploads the assembled tree and deploys that.
+The `pages-site` branch remembers this tree between runs, so publishing one pull request does not delete the others or the live build. Pages is still built by GitHub Actions (`actions/deploy-pages`), not by "Deploy from a branch". A commit that the Actions `GITHUB_TOKEN` pushes does not start a branch Pages build, so the workflow uploads the assembled tree and deploys that. The upload and the deploy are separate jobs: `deploy-pages` lists the `github-pages` artifact as soon as it starts, and that list can miss an artifact the same job uploaded a moment earlier. The site artifact keeps hidden files, including `.nojekyll`.
 
 Same-repository pull requests run `.github/workflows/preview.yml`:
 
 1. Test the pull request and build it with the preview base path.
 2. Build `main` with `/ledgerline/` and place that build at the root of the tree.
-3. Place the pull request build at `preview/pr-<N>/`, deploy the whole tree, and comment on the pull request with `https://joedhiggins.github.io/ledgerline/preview/pr-<N>/`.
-4. Each later push updates that same URL. Closing the pull request deletes the folder and deploys again.
+3. Place the pull request build at `preview/pr-<N>/` and upload the whole tree. The next job deploys it and comments on the pull request with `https://joedhiggins.github.io/ledgerline/preview/pr-<N>/`.
+4. Each later push updates that same URL. Closing the pull request deletes the folder, uploads the tree, and deploys that upload from the following job.
 
 A push to `main` runs `.github/workflows/pages.yml`, which rebuilds the live root, leaves any remaining previews in place, and deploys. Fork pull requests are not deployed.
 

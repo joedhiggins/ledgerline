@@ -4,7 +4,8 @@ import { Gantt } from './components/Gantt';
 import { HoursView } from './components/HoursView';
 import { ImpactPanel } from './components/ImpactPanel';
 import { Inspector } from './components/Inspector';
-import { PeopleLoad } from './components/PeopleLoad';
+import { FundsView } from './components/FundsView';
+import { PeopleBoard } from './components/PeopleBoard';
 import { PlanEditor } from './components/PlanEditor';
 import { peopleLoadCsv } from './logic/csv';
 import { downloadText, readJsonFile } from './logic/download';
@@ -77,7 +78,7 @@ function Shell() {
       store.openDialog({
         type: 'message',
         title: 'Could not open that file',
-        message: error instanceof Error ? error.message : 'Unknown error',
+        message: error instanceof Error ? `Import failed. ${error.message}` : 'Import failed. The file is not a Ledgerline plan.',
       });
     }
   }
@@ -147,12 +148,14 @@ function Shell() {
                 <Tab id="gantt" label="Timeline" />
                 <Tab id="people" label="People" />
                 <Tab id="hours" label="Hours" />
+                <Tab id="funds" label="Funds" />
                 <Tab id="plan" label="Plan" />
               </div>
               <div className="viewbody">
                 {store.view === 'gantt' && <Gantt />}
-                {store.view === 'people' && <PeopleLoad />}
+                {store.view === 'people' && <PeopleBoard />}
                 {store.view === 'hours' && <HoursView />}
+                {store.view === 'funds' && <FundsView />}
                 {store.view === 'plan' && <PlanEditor />}
               </div>
             </main>

@@ -26,6 +26,10 @@
     "taskOrders": {
       "type": "array",
       "items": { "$ref": "#/$defs/taskOrder" }
+    },
+    "presets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/preset" }
     }
   },
   "$defs": {
@@ -51,6 +55,8 @@
         "name": { "type": "string", "minLength": 1 },
         "laborCategoryId": { "type": "string", "minLength": 1 },
         "weeklyCapacityHours": { "type": "number", "exclusiveMinimum": 0 },
+        "dailyCapacityHours": { "type": "number", "exclusiveMinimum": 0, "description": "Hours on one weekday. When omitted, weekly capacity divided by five is used." },
+        "hourlyRate": { "type": "number", "minimum": 0, "description": "Fully burdened rate ($/h). Forecast is assigned hours times this rate, with no fee or other add-on." },
         "notes": { "type": "string" }
       }
     },
@@ -134,7 +140,69 @@
         "fundedHours": { "$ref": "#/$defs/hours" },
         "popStart": { "$ref": "#/$defs/date" },
         "popEnd": { "$ref": "#/$defs/date" },
-        "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } }
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } },
+        "funds": { "$ref": "#/$defs/funds" }
+      }
+    },
+    "funds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fundedCost", "fundedFee", "invoiced", "incurredNotBilled", "asOf"],
+      "properties": {
+        "fundedCost": { "$ref": "#/$defs/hours" },
+        "fundedFee": { "$ref": "#/$defs/hours" },
+        "invoiced": { "$ref": "#/$defs/hours" },
+        "incurredNotBilled": { "$ref": "#/$defs/hours" },
+        "asOf": { "$ref": "#/$defs/date", "description": "Sunday before the status report. Forecast uses assigned hours after this date." }
+      }
+    },
+    "presetTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "laborCategoryId", "offsetDays", "durationDays", "hours", "dependencies"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "laborCategoryId": { "type": "string", "minLength": 1 },
+        "offsetDays": { "type": "integer" },
+        "durationDays": { "type": "integer", "minimum": 1 },
+        "hours": { "$ref": "#/$defs/hours" },
+        "cycle": { "enum": ["planning", "reporting", "execution", "other"] },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["predecessorIndex", "type", "lagDays"],
+            "properties": {
+              "predecessorIndex": { "type": "integer", "minimum": 0 },
+              "type": { "$ref": "#/$defs/dependencyType" },
+              "lagDays": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "preset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "tasks", "deliverables"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/presetTask" } },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "offsetDays"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "offsetDays": { "type": "integer" },
+              "linkedTaskIndex": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
       }
     },
     "templateStep": {
