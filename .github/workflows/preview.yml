@@ -5,17 +5,18 @@ on:
     types: [opened, synchronize, reopened, closed]
 
 # GitHub Pages has one deployment. The pull request build is placed at
-# preview/pr-<N>/ and the current main build stays at /. Forks are skipped
-# because this job must push the assembled tree and deploy it.
+# preview/pr-<N>/ and current main stays at /. This workflow shares the
+# `pages` concurrency group with the main deploy, so a close cannot publish
+# a tree it snapshotted before main finished. Forks are skipped.
 permissions:
   contents: read
 
 concurrency:
-  group: ledgerline-preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  verify:
+  test:
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
@@ -23,11 +24,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pr
-      - name: Checkout main
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.base.ref }}
-          path: live
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -46,36 +42,15 @@ jobs:
           npm run build
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" dist/index.html
           grep -F "connect-src 'none'" dist/index.html
-      - name: Build live site from main
-        working-directory: live
-        env:
-          VITE_BASE_PATH: /ledgerline/
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-        run: |
-          npm ci
-          npm run build
-          grep -F 'src="/ledgerline/assets/' dist/index.html
-          if grep -F "/preview/pr-" dist/index.html; then
-            echo "Live build points at a preview path" >&2
-            exit 1
-          fi
-          grep -F "connect-src 'none'" dist/index.html
       - name: Upload preview build
         uses: actions/upload-artifact@v7
         with:
           name: preview-dist
           path: pr/dist
           retention-days: 1
-      - name: Upload live build
-        uses: actions/upload-artifact@v7
-        with:
-          name: live-dist
-          path: live/dist
-          retention-days: 1
 
   assemble:
-    needs: verify
+    needs: test
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -84,24 +59,14 @@ jobs:
       id-token: write
       actions: read
       pull-requests: read
-    concurrency:
-      group: ledgerline-pages
-      cancel-in-progress: false
     outputs:
       uploaded: ${{ steps.upload.conclusion == 'success' }}
+      script: ${{ steps.script.outputs.name }}
     steps:
       - name: Checkout scripts
         uses: actions/checkout@v7
-      - name: Download builds
-        uses: actions/download-artifact@v7
         with:
-          name: preview-dist
-          path: preview-dist
-      - name: Download live build
-        uses: actions/download-artifact@v7
-        with:
-          name: live-dist
-          path: live-dist
+          path: repo
       - name: Stop if this run is stale
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,16 +81,52 @@ jobs:
             echo "skip=true" >> "$GITHUB_ENV"
             echo "A newer change owns this preview."
           fi
-      - name: Assemble site
+      - name: Checkout current main
+        if: env.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: live
+      - name: Build current main
+        if: env.skip != 'true'
+        working-directory: live
+        env:
+          VITE_BASE_PATH: /ledgerline/
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          echo "SOURCE_SHA=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_ENV"
+          npm ci
+          npm run build
+          grep -F 'src="/ledgerline/assets/' dist/index.html
+          if grep -F "/preview/pr-" dist/index.html; then
+            echo "Live build points at a preview path" >&2
+            exit 1
+          fi
+          grep -F "connect-src 'none'" dist/index.html
+      - name: Record main script
+        id: script
+        if: env.skip != 'true'
+        run: |
+          script=$(node --input-type=module -e "import { readFileSync } from 'node:fs'; import { liveScriptName } from './repo/scripts/pages-lib.mjs'; const name = liveScriptName(readFileSync('live/dist/index.html', 'utf8')); if (!name) process.exit(1); process.stdout.write(name)")
+          echo "name=$script" >> "$GITHUB_OUTPUT"
+          echo "Main build script is $script"
+      - name: Download preview build
+        if: env.skip != 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: preview-dist
+          path: preview-dist
+      - name: Assemble site from latest pages-site and current main
         if: env.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          node scripts/publish-pages.mjs preview \
+          node repo/scripts/publish-pages.mjs preview \
             --pr "${{ github.event.number }}" \
             --dist preview-dist \
-            --root-dist live-dist \
+            --root-dist live/dist \
             --output site
           test -f site/index.html
           test -f site/.nojekyll
@@ -134,6 +135,7 @@ jobs:
             echo "Live index.html points at a preview" >&2
             exit 1
           fi
+          grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" "site/preview/pr-${{ github.event.number }}/index.html"
           grep -F "connect-src 'none'" site/index.html
           grep -F "connect-src 'none'" "site/preview/pr-${{ github.event.number }}/index.html"
@@ -153,58 +155,83 @@ jobs:
       pages: write
       id-token: write
       actions: read
-      pull-requests: write
-      contents: read
-    concurrency:
-      group: ledgerline-pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/preview/pr-${{ github.event.number }}/
     steps:
       # deploy-pages lists artifacts immediately. In the upload job that list is
       # often still empty (actions/deploy-pages#451), so this is a later job.
+      # The workflow concurrency group still covers both jobs.
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
-      - name: Checkout scripts
-        uses: actions/checkout@v7
-      - name: Comment with preview URL
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.number }}
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/preview-comment.mjs upsert
 
   remove:
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pages: write
+      id-token: write
       actions: read
       pull-requests: read
-    concurrency:
-      group: ledgerline-pages
-      cancel-in-progress: false
     outputs:
       published: ${{ steps.publish.outputs.published }}
       comment: ${{ steps.publish.outputs.comment }}
+      script: ${{ steps.script.outputs.name }}
     steps:
       - name: Checkout scripts
         uses: actions/checkout@v7
-      - name: Remove preview folder
-        id: publish
+        with:
+          path: repo
+      - name: Leave an open pull request alone
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.number }}" --jq .state)
           if [ "$state" != "closed" ]; then
             echo "Pull request is ${state}; leaving the preview in place."
+            echo "closed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "closed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout current main
+        if: steps.gate.outputs.closed == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: live
+      - name: Build current main
+        if: steps.gate.outputs.closed == 'true'
+        working-directory: live
+        env:
+          VITE_BASE_PATH: /ledgerline/
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          npm ci
+          npm run build
+          grep -F 'src="/ledgerline/assets/' dist/index.html
+          grep -F "connect-src 'none'" dist/index.html
+      - name: Record main script
+        id: script
+        if: steps.gate.outputs.closed == 'true'
+        run: |
+          script=$(node --input-type=module -e "import { readFileSync } from 'node:fs'; import { liveScriptName } from './repo/scripts/pages-lib.mjs'; const name = liveScriptName(readFileSync('live/dist/index.html', 'utf8')); if (!name) process.exit(1); process.stdout.write(name)")
+          echo "name=$script" >> "$GITHUB_OUTPUT"
+      - name: Remove preview and refresh the live root
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.gate.outputs.closed }}" != "true" ]; then
             echo "published=false" >> "$GITHUB_OUTPUT"
             echo "comment=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          result=$(node scripts/publish-pages.mjs remove-preview --pr "${{ github.event.number }}" --output site)
+          result=$(node repo/scripts/publish-pages.mjs remove-preview --pr "${{ github.event.number }}" --dist live/dist --output site)
           printf '%s\n' "$result"
           if [ ! -f site/index.html ]; then
             echo "No live index.html in the assembled site; not deploying."
@@ -213,6 +240,11 @@ jobs:
             exit 0
           fi
           test -f site/.nojekyll
+          if [ -d "site/preview/pr-${{ github.event.number }}" ]; then
+            echo "Preview folder is still in the assembled site" >&2
+            exit 1
+          fi
+          grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
           printf '%s\n' "$result" >> "$GITHUB_OUTPUT"
           echo "comment=true" >> "$GITHUB_OUTPUT"
       - name: Upload Pages artifact
@@ -230,22 +262,46 @@ jobs:
       pages: write
       id-token: write
       actions: read
-    concurrency:
-      group: ledgerline-pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
     steps:
-      # Same job boundary as the open-pull-request deploy. The removal upload
-      # is named github-pages; this job lists it after that upload has finished.
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
 
+  verify:
+    needs: [assemble, deploy, remove, remove-deploy]
+    if: ${{ !cancelled() && (needs.deploy.result == 'success' || needs.remove-deploy.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Confirm the live root matches main
+        env:
+          EXPECTED: ${{ needs.deploy.result == 'success' && needs.assemble.outputs.script || needs.remove.outputs.script }}
+        run: node scripts/check-live-root.mjs --expected "$EXPECTED"
+
+  comment:
+    needs: [deploy, verify]
+    if: needs.deploy.result == 'success' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v7
+      - name: Comment with preview URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/preview-comment.mjs upsert
+
   remove-comment:
-    needs: [remove, remove-deploy]
-    if: ${{ !cancelled() && needs.remove.outputs.comment == 'true' && (needs.remove.outputs.published != 'true' || needs.remove-deploy.result == 'success') }}
+    needs: [remove, remove-deploy, verify]
+    if: ${{ !cancelled() && needs.remove.outputs.comment == 'true' && (needs.remove.outputs.published != 'true' || needs.verify.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
