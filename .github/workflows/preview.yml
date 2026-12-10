@@ -1,0 +1,210 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+# GitHub Pages has one deployment. The pull request build is placed at
+# preview/pr-<N>/ and the current main build stays at /. Forks are skipped
+# because this job must push the assembled tree and deploy it.
+permissions:
+  contents: read
+
+concurrency:
+  group: ledgerline-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+        with:
+          path: pr
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: live
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pr/package-lock.json
+      - name: Test and build preview
+        working-directory: pr
+        env:
+          VITE_BASE_PATH: /ledgerline/preview/pr-${{ github.event.number }}/
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          npm ci
+          npm test
+          npm run build
+          grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" dist/index.html
+          grep -F "connect-src 'none'" dist/index.html
+      - name: Build live site from main
+        working-directory: live
+        env:
+          VITE_BASE_PATH: /ledgerline/
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          npm ci
+          npm run build
+          grep -F 'src="/ledgerline/assets/' dist/index.html
+          if grep -F "/preview/pr-" dist/index.html; then
+            echo "Live build points at a preview path" >&2
+            exit 1
+          fi
+          grep -F "connect-src 'none'" dist/index.html
+      - name: Upload preview build
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-dist
+          path: pr/dist
+          retention-days: 1
+      - name: Upload live build
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-dist
+          path: live/dist
+          retention-days: 1
+
+  deploy:
+    needs: verify
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      pull-requests: write
+    concurrency:
+      group: ledgerline-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/preview/pr-${{ github.event.number }}/
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+      - name: Download builds
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-dist
+          path: preview-dist
+      - name: Download live build
+        uses: actions/download-artifact@v4
+        with:
+          name: live-dist
+          path: live-dist
+      - name: Stop if this run is stale
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha + " " + .state')
+          sha="${current%% *}"
+          state="${current##* }"
+          echo "Pull request is ${state} at ${sha}"
+          if [ "$state" != "open" ] || [ "$sha" != "$SOURCE_SHA" ]; then
+            echo "skip=true" >> "$GITHUB_ENV"
+            echo "A newer change owns this preview."
+          fi
+      - name: Assemble site
+        if: env.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/publish-pages.mjs preview \
+            --pr "${{ github.event.number }}" \
+            --dist preview-dist \
+            --root-dist live-dist \
+            --output site
+          test -f site/index.html
+          test -f "site/preview/pr-${{ github.event.number }}/index.html"
+          if grep -F "/preview/pr-" site/index.html; then
+            echo "Live index.html points at a preview" >&2
+            exit 1
+          fi
+          grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" "site/preview/pr-${{ github.event.number }}/index.html"
+          grep -F "connect-src 'none'" site/index.html
+          grep -F "connect-src 'none'" "site/preview/pr-${{ github.event.number }}/index.html"
+      - name: Upload Pages artifact
+        if: env.skip != 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy
+        if: env.skip != 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Comment with preview URL
+        if: env.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/preview-comment.mjs upsert
+
+  remove:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      pull-requests: write
+    concurrency:
+      group: ledgerline-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+      - name: Remove preview folder
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.number }}" --jq .state)
+          if [ "$state" != "closed" ]; then
+            echo "Pull request is ${state}; leaving the preview in place."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "comment=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          result=$(node scripts/publish-pages.mjs remove-preview --pr "${{ github.event.number }}" --output site)
+          printf '%s\n' "$result"
+          if [ ! -f site/index.html ]; then
+            echo "No live index.html in the assembled site; not deploying."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "comment=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s\n' "$result" >> "$GITHUB_OUTPUT"
+          echo "comment=true" >> "$GITHUB_OUTPUT"
+      - name: Upload Pages artifact
+        if: steps.publish.outputs.published == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy
+        if: steps.publish.outputs.published == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Comment that the preview was removed
+        if: steps.publish.outputs.comment == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/preview-comment.mjs remove
