@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 # One Pages deployment holds the live site at / and any open previews under
-# preview/pr-<N>/. This job rebuilds / from main and leaves those previews.
+# preview/pr-<N>/. This run waits with every other Pages deploy, then rebuilds
+# / from current main and leaves those previews.
 permissions:
   contents: write
   pages: write
@@ -14,7 +15,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ledgerline-pages
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -22,9 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       uploaded: ${{ steps.upload.conclusion == 'success' }}
+      script: ${{ steps.script.outputs.name }}
     steps:
-      - name: Checkout
+      - name: Checkout current main
         uses: actions/checkout@v7
+        with:
+          ref: main
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -36,6 +40,7 @@ jobs:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
         run: |
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           npm ci
           npm test
           npm run build
@@ -45,10 +50,15 @@ jobs:
             exit 1
           fi
           grep -F "connect-src 'none'" dist/index.html
-      - name: Assemble site
+      - name: Record main script
+        id: script
+        run: |
+          script=$(node --input-type=module -e "import { readFileSync } from 'node:fs'; import { liveScriptName } from './scripts/pages-lib.mjs'; const name = liveScriptName(readFileSync('dist/index.html', 'utf8')); if (!name) process.exit(1); process.stdout.write(name)")
+          echo "name=$script" >> "$GITHUB_OUTPUT"
+          echo "Main build script is $script"
+      - name: Assemble site from latest pages-site
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.sha }}
         run: |
           node scripts/publish-pages.mjs root --dist dist --output site
           test -f site/index.html
@@ -58,6 +68,7 @@ jobs:
             exit 1
           fi
           grep -F "connect-src 'none'" site/index.html
+          grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
       - name: Upload Pages artifact
         id: upload
         uses: actions/upload-pages-artifact@v5
@@ -75,6 +86,22 @@ jobs:
     steps:
       # deploy-pages lists artifacts immediately. In the upload job that list is
       # often still empty (actions/deploy-pages#451), so this is a later job.
+      # The workflow concurrency group still covers both jobs, so no other
+      # Pages deploy can publish a snapshot while this one waits.
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
+  verify:
+    needs: [assemble, deploy]
+    if: needs.deploy.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Confirm the live root matches main
+        env:
+          EXPECTED: ${{ needs.assemble.outputs.script }}
+        run: node scripts/check-live-root.mjs --expected "$EXPECTED"

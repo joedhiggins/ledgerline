@@ -4,6 +4,8 @@ Ledgerline is a browser-only planning board. It has no backend and no analytics.
 
 Real program, contract, and person data stays on local machines and local agents. Do not invent a plan that uses a real program name or a customer's acronym. The sample in the app is fictional. Neutral names such as Ridgeback range support or Harrow sensor eval are fine.
 
+For building a baseline from a schedule or a performance work statement, editing one with the four move modes, and writing the people and funds CSV files, follow [skills/ledgerline-plan/SKILL.md](../skills/ledgerline-plan/SKILL.md). Check the JSON with `node skills/ledgerline-plan/validate-plan.mjs <file>` before handing it back. Do not upload the file, paste it into a hosted chat, or commit it.
+
 ## Read an export
 
 The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, and funds. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. `schemaVersion` is `1`. Extra properties are rejected.

@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "program-harrow-eval",
+  "name": "Harrow sensor eval",
+  "summary": "Fictional sensor evaluation. Every name in this file is invented.",
+  "laborCategories": [
+    { "id": "cat-planner", "name": "Planner", "color": "#5c6570" }
+  ],
+  "people": [
+    {
+      "id": "person-quinn",
+      "name": "N. Quinn",
+      "laborCategoryId": "cat-planner",
+      "weeklyCapacityHours": 40,
+      "dailyCapacityHours": 8,
+      "hourlyRate": 90
+    }
+  ],
+  "templates": [],
+  "taskOrders": [
+    {
+      "id": "to-4401",
+      "number": "TO-4401",
+      "title": "Harrow sensor eval",
+      "pws": "Fictional performance work statement for a sensor field trial.",
+      "ceilingHours": 160,
+      "fundedHours": 120,
+      "popStart": "2026-04-01",
+      "popEnd": "2026-06-30",
+      "projects": [
+        {
+          "id": "project-field",
+          "name": "Field trial",
+          "code": "FIELD",
+          "summary": "Plan the trial, then run it.",
+          "popStart": "2026-04-06",
+          "popEnd": "2026-04-30",
+          "ceilingHours": 160,
+          "fundedHours": 120,
+          "tasks": [
+            {
+              "id": "task-plan",
+              "name": "Trial plan",
+              "laborCategoryId": "cat-planner",
+              "start": "2026-04-06",
+              "durationDays": 10,
+              "hours": 80,
+              "cycle": "planning",
+              "assignments": [{ "personId": "person-quinn", "hours": 80 }],
+              "dependencies": []
+            },
+            {
+              "id": "task-trial",
+              "name": "Sensor trial",
+              "laborCategoryId": "cat-planner",
+              "start": "2026-04-20",
+              "durationDays": 5,
+              "hours": 50,
+              "cycle": "execution",
+              "assignments": [{ "personId": "person-quinn", "hours": 50 }],
+              "dependencies": [{ "predecessorId": "task-plan", "type": "FS", "lagDays": 0 }]
+            }
+          ],
+          "deliverables": [
+            {
+              "id": "del-report",
+              "name": "Trial report",
+              "date": "2026-04-24",
+              "linkedTaskId": "task-trial"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

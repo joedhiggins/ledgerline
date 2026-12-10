@@ -67,11 +67,11 @@ async function assembleOnce({ remoteUrl, token, action, outputDir }) {
       runGit(['init', '-b', BRANCH, workDir], undefined, token);
     }
 
-    if (action.type === 'remove-preview' && created) {
+    if (action.type === 'remove-preview' && created && !action.rootDistDir) {
       return { changed: false, published: false };
     }
 
-    if (action.type === 'preview' && action.rootDistDir) {
+    if ((action.type === 'preview' || action.type === 'remove-preview') && action.rootDistDir) {
       await applySiteUpdate(workDir, { type: 'root', distDir: action.rootDistDir });
     }
     await applySiteUpdate(workDir, action);
@@ -156,10 +156,14 @@ async function main() {
     };
   } else if (command === 'remove-preview') {
     const pr = flag(args, '--pr');
+    const rootDistDir = args.includes('--dist') ? path.resolve(flag(args, '--dist')) : undefined;
     action = {
       type: 'remove-preview',
       pr,
-      message: `Remove preview for pull request #${pr}`,
+      rootDistDir,
+      message: rootDistDir
+        ? `Remove preview for pull request #${pr} and refresh the live root from ${sha}`
+        : `Remove preview for pull request #${pr}`,
     };
   } else {
     throw new Error(`Unknown command ${command}`);

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pagesBase, applySiteUpdate, previewSegment } from './pages-lib.mjs';
+import { pagesBase, applySiteUpdate, previewSegment, liveScriptName } from './pages-lib.mjs';
 import { publishSite } from './publish-pages.mjs';
 import { commentBody } from './preview-comment.mjs';
 
@@ -125,6 +125,22 @@ test('publishing to a bare repository keeps every preview across live updates', 
       outputDir: output,
     });
     assert.equal(again.changed, false);
+
+    const refreshed = path.join(root, 'refreshed');
+    await dist(refreshed, 'NEXT src="/ledgerline/assets/index-AbCd1234.js"');
+    const replaced = await publishSite({
+      remote,
+      action: {
+        type: 'remove-preview',
+        pr: 2,
+        rootDistDir: refreshed,
+        message: 'Remove preview for pull request #2 and refresh the live root',
+      },
+      outputDir: output,
+    });
+    assert.equal(replaced.changed, true);
+    assert.equal(liveScriptName(await readFile(path.join(output, 'index.html'), 'utf8')), 'index-AbCd1234.js');
+    await assert.rejects(readFile(path.join(output, 'preview', 'pr-2', 'index.html')));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -161,7 +177,26 @@ test('Pages upload and deploy are separate jobs so the artifact list can catch u
       /actions\/(?:checkout|setup-node|upload-artifact|download-artifact|upload-pages-artifact|deploy-pages)@v[1-4]\b/,
       file,
     );
+    assert.match(yaml, /^concurrency:\n {2}group: pages\n {2}cancel-in-progress: false$/m, file);
+    assert.equal((yaml.match(/group: pages/g) ?? []).length, 1, file);
+    const verify = jobs.verify;
+    assert.ok(verify, `${file} is missing the verify job`);
+    assert.match(verify, /check-live-root\.mjs/, file);
+    for (const [name, body] of Object.entries(jobs)) {
+      assert.equal(body.includes('\n    concurrency:'), false, `${file} job ${name} has its own concurrency group`);
+      if (body.includes('publish-pages.mjs')) {
+        assert.match(body, /ref: main/, `${file} job ${name} must build current main while publishing`);
+      }
+    }
   }
+});
+
+test('liveScriptName reads the root script from a built index', () => {
+  assert.equal(
+    liveScriptName('<script type="module" src="/ledgerline/assets/index-AbCd1234.js"></script>'),
+    'index-AbCd1234.js',
+  );
+  assert.equal(liveScriptName('<script src="/ledgerline/preview/pr-4/assets/index-AbCd1234.js"></script>'), null);
 });
 
 test('preview comment names the stable preview URL and the live site', () => {

@@ -16,6 +16,12 @@ export function pagesBase(raw) {
   return value.endsWith('/') ? value : `${value}/`;
 }
 
+/** Script file name referenced by a built or live Ledgerline index.html. */
+export function liveScriptName(html) {
+  const match = String(html).match(/src="\/ledgerline\/assets\/(index-[A-Za-z0-9_-]+\.js)"/);
+  return match ? match[1] : null;
+}
+
 export function previewSegment(pr) {
   const id = String(pr);
   if (!/^[1-9][0-9]*$/.test(id)) {
