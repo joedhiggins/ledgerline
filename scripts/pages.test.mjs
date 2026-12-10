@@ -130,6 +130,40 @@ test('publishing to a bare repository keeps every preview across live updates', 
   }
 });
 
+test('Pages upload and deploy are separate jobs so the artifact list can catch up', async () => {
+  for (const file of ['.github/workflows/preview.yml', '.github/workflows/pages.yml']) {
+    const yaml = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    const jobs = Object.fromEntries(
+      (yaml.split(/^jobs:\n/m)[1] ?? '').split(/\n(?=  [a-z0-9-]+:\n)/).map((chunk) => {
+        const name = chunk.match(/^  ([a-z0-9-]+):/)?.[1];
+        return [name, chunk];
+      }),
+    );
+    const uploadJobs = Object.entries(jobs).filter(([, body]) => body.includes('actions/upload-pages-artifact@'));
+    const deployJobs = Object.entries(jobs).filter(([, body]) => body.includes('actions/deploy-pages@'));
+    assert.ok(uploadJobs.length > 0, file);
+    assert.ok(deployJobs.length > 0, file);
+    for (const [name, body] of uploadJobs) {
+      assert.equal(body.includes('actions/deploy-pages@'), false, `${file} job ${name} uploads and deploys together`);
+      assert.match(body, /include-hidden-files: true/, `${file} job ${name} drops .nojekyll`);
+    }
+    for (const [name, body] of deployJobs) {
+      const needs = body.match(/needs: \[?([^\n\]]+)/);
+      assert.ok(needs, `${file} job ${name} has no needs`);
+      const needed = needs[1].split(',').map((item) => item.trim());
+      assert.ok(
+        needed.some((job) => uploadJobs.some(([uploadName]) => uploadName === job)),
+        `${file} job ${name} does not wait for the upload`,
+      );
+    }
+    assert.doesNotMatch(
+      yaml,
+      /actions\/(?:checkout|setup-node|upload-artifact|download-artifact|upload-pages-artifact|deploy-pages)@v[1-4]\b/,
+      file,
+    );
+  }
+});
+
 test('preview comment names the stable preview URL and the live site', () => {
   process.env.GITHUB_REPOSITORY = 'joedhiggins/ledgerline';
   const posted = commentBody({ pr: '8', sha: 'abc123', removed: false });
