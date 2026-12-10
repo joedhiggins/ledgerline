@@ -437,6 +437,8 @@ button.diamond { padding: 0; line-height: 0; }
   background: #fbf8f2;
   padding: 10px 14px 14px;
 }
+.move-modes { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; border: 0; margin: 0; padding: 0 0 8px; }
+.move-modes legend { font-size: 12px; padding: 0; }
 .impact-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .impact-head h2 { margin: 0; font-size: 15px; }
 .impact-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; margin-top: 8px; }

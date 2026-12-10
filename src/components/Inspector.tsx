@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { diffDays, isIsoDate } from '../logic/dates';
 import { dailyCapacityHours } from '../logic/people';
 import { weeklyCapacityFromDaily } from '../logic/people';
 import { formatHours, formatPercent, uid } from '../logic/format';
@@ -186,7 +187,7 @@ function ProjectForm({ program, id }: { program: Program; id: string }) {
 
 function TaskForm({ program, id }: { program: Program; id: string }) {
   const located = findTask(program, id);
-  const { apply, revision, shiftTasks, setSelection, openDialog } = useStore();
+  const { apply, revision, shiftTasks, setSelection, openDialog, stageMove } = useStore();
   const [draft, setDraft] = useDraft(located?.task ?? null, `${id}:${revision}:${located?.task.start}:${located?.task.durationDays}`);
   if (!located || !draft) return <p>That task is gone.</p>;
   const assigned = draft.assignments.reduce((sum, assignment) => sum + Number(assignment.hours || 0), 0);
@@ -301,7 +302,15 @@ function TaskForm({ program, id }: { program: Program; id: string }) {
       <h3>Shift task</h3>
       <Nudge disabled={dirty} onShift={(days) => shiftTasks([id], days)} />
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updateTask(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }))}>Save task</button>
+        <button type="button" className="primary" onClick={() => {
+          const notes = draft.notes?.trim() ? draft.notes : undefined;
+          const delta = isIsoDate(draft.start) ? diffDays(located.task.start, draft.start) : 0;
+          if (delta !== 0) {
+            stageMove({ kind: 'task', id, delta, taskPatch: { ...draft, start: located.task.start, notes } });
+            return;
+          }
+          apply(updateTask(program, id, { ...draft, notes }));
+        }}>Save task</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'task', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
     </>
@@ -310,7 +319,7 @@ function TaskForm({ program, id }: { program: Program; id: string }) {
 
 function DeliverableForm({ program, id }: { program: Program; id: string }) {
   const located = findDeliverable(program, id);
-  const { apply, revision, openDialog, setSelection } = useStore();
+  const { apply, revision, openDialog, setSelection, stageMove } = useStore();
   const [draft, setDraft] = useDraft(located?.deliverable ?? null, `${id}:${revision}:${located?.deliverable.date}`);
   if (!located || !draft) return <p>That deliverable is gone.</p>;
   return (
@@ -328,7 +337,14 @@ function DeliverableForm({ program, id }: { program: Program; id: string }) {
         </select>
       </label>
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updateDeliverable(program, id, draft))}>Save deliverable</button>
+        <button type="button" className="primary" onClick={() => {
+          const delta = isIsoDate(draft.date) ? diffDays(located.deliverable.date, draft.date) : 0;
+          if (delta !== 0) {
+            stageMove({ kind: 'deliverable', id, delta, deliverablePatch: { ...draft, date: located.deliverable.date } });
+            return;
+          }
+          apply(updateDeliverable(program, id, draft));
+        }}>Save deliverable</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'deliverable', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
     </>

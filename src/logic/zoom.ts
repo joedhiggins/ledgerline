@@ -7,6 +7,11 @@ export function clampPxPerDay(value: number): number {
   return Math.min(MAX_PX_PER_DAY, Math.max(MIN_PX_PER_DAY, value));
 }
 
+/** Ctrl or Cmd plus wheel is the browser's page-zoom gesture. The timeline must cancel it. */
+export function timelineWheelPreventsPageZoom(event: { ctrlKey: boolean; metaKey: boolean }): boolean {
+  return event.ctrlKey || event.metaKey;
+}
+
 /** Wheel down (positive deltaY) zooms out. One notch is about 100 pixels. */
 export function nextPxPerDay(current: number, deltaY: number): number {
   const steps = deltaY / 100;

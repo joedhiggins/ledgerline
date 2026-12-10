@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { analyzeImpact, type ImpactReport } from './logic/impact';
+import { applyMove, type MoveMode, type MoveSpec } from './logic/move';
 import { shiftDeliverable as shiftDeliverableMutation, shiftProject as shiftProjectMutation, shiftTasks as shiftTasksMutation, type Mutation } from './logic/mutate';
 import { sampleProgram } from './sample';
 import { clearStoredProgram, loadStoredProgram, saveStoredProgram } from './storage';
@@ -55,6 +56,12 @@ interface StoreValue {
   shiftTasks: (ids: string[], delta: number) => void;
   shiftProject: (projectId: string, delta: number) => void;
   shiftDeliverable: (deliverableId: string, delta: number) => void;
+  pendingMove: MoveSpec | null;
+  stageMove: (move: Pick<MoveSpec, 'kind' | 'id' | 'delta'> & Partial<Pick<MoveSpec, 'taskPatch' | 'deliverablePatch'>>) => void;
+  setMoveMode: (mode: MoveMode) => void;
+  setIncludeOtherProjects: (include: boolean) => void;
+  confirmMove: () => void;
+  cancelMove: () => void;
   dialog: DialogState;
   openDialog: (dialog: DialogState) => void;
   closeDialog: () => void;
@@ -74,10 +81,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>({ type: 'none' });
+  const [pendingMove, setPendingMove] = useState<MoveSpec | null>(null);
   const programRef = useRef<Program | null>(null);
+  const pendingRef = useRef<MoveSpec | null>(null);
   const pastRef = useRef<Program[]>([]);
   const futureRef = useRef<Program[]>([]);
   programRef.current = program;
+  pendingRef.current = pendingMove;
 
   const rememberHistory = useCallback((nextPast: Program[], nextFuture: Program[]) => {
     pastRef.current = nextPast;
@@ -180,6 +190,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSelection(null);
   }, [rememberHistory]);
 
+  const previewImpact = useMemo(() => {
+    if (!program || !pendingMove || pendingMove.delta === 0) return null;
+    const mutation = applyMove(program, pendingMove);
+    return analyzeImpact(
+      program,
+      mutation.program,
+      mutation.action,
+      mutation.directIds,
+      mutation.requestedStarts,
+      mutation.stable,
+      mutation.cycles,
+    );
+  }, [pendingMove, program]);
+
   const value = useMemo<StoreValue>(
     () => ({
       ready,
@@ -189,8 +213,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setView,
       selection,
       setSelection,
-      impact,
-      dismissImpact: () => setImpact(null),
+      impact: previewImpact ?? impact,
+      pendingMove,
+      stageMove: (move) => {
+        setPendingMove((current) => ({
+          kind: move.kind,
+          id: move.id,
+          delta: move.delta,
+          mode: current && current.kind === move.kind && current.id === move.id ? current.mode : 'dependents',
+          includeOtherProjects: current && current.kind === move.kind && current.id === move.id ? current.includeOtherProjects : false,
+          ...(move.taskPatch ? { taskPatch: move.taskPatch } : current && current.kind === move.kind && current.id === move.id && current.taskPatch ? { taskPatch: current.taskPatch } : {}),
+          ...(move.deliverablePatch ? { deliverablePatch: move.deliverablePatch } : current && current.kind === move.kind && current.id === move.id && current.deliverablePatch ? { deliverablePatch: current.deliverablePatch } : {}),
+        }));
+      },
+      setMoveMode: (mode) => setPendingMove((current) => (current ? { ...current, mode } : current)),
+      setIncludeOtherProjects: (include) => setPendingMove((current) => (current ? { ...current, includeOtherProjects: include } : current)),
+      confirmMove: () => {
+        const current = programRef.current;
+        const pending = pendingRef.current;
+        if (!current || !pending || pending.delta === 0) {
+          setPendingMove(null);
+          return;
+        }
+        apply(applyMove(current, pending));
+        setPendingMove(null);
+      },
+      cancelMove: () => setPendingMove(null),
+      dismissImpact: () => {
+        setPendingMove(null);
+        setImpact(null);
+      },
       showPrevious,
       setShowPrevious,
       status,
@@ -238,7 +290,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openDialog: setDialog,
       closeDialog: () => setDialog({ type: 'none' }),
     }),
-    [apply, dialog, future.length, impact, past.length, program, ready, redo, resetHistory, revision, selection, showPrevious, status, undo, view, bump],
+    [apply, dialog, future.length, impact, past.length, pendingMove, previewImpact, program, ready, redo, resetHistory, revision, selection, showPrevious, status, undo, view, bump],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

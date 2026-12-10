@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { assignLanes, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
 import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
-import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom } from '../logic/zoom';
+import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom, timelineWheelPreventsPageZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
-import { shiftDeliverable as shiftDeliverablePure, shiftProject as shiftProjectPure, shiftTasks as shiftTasksPure } from '../logic/mutate';
+import { applyMove } from '../logic/move';
 import { categoryColor, personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
 import type { Program, Project, Task, TaskOrder } from '../types';
@@ -127,11 +127,13 @@ function monthEnd(iso: string): string {
 }
 
 export function Gantt() {
-  const { program, selection, setSelection, impact, showPrevious, shiftProject, shiftTasks, shiftDeliverable } = useStore();
+  const { program, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [query, setQuery] = useState('');
   const [pxPerDay, setPxPerDay] = useState(8);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const preview = pendingMove && pendingMove.delta !== 0
+    ? { kind: pendingMove.kind, id: pendingMove.id, delta: pendingMove.delta }
+    : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pxRef = useRef(pxPerDay);
   const didScroll = useRef(false);
@@ -148,7 +150,7 @@ export function Gantt() {
     const scroller = scrollRef.current;
     if (!scroller) return;
     const onWheel = (event: WheelEvent) => {
-      const zooming = event.ctrlKey || event.metaKey;
+      const zooming = timelineWheelPreventsPageZoom(event);
       const panning = event.shiftKey && !zooming;
       if (!zooming && !panning) return;
       event.preventDefault();
@@ -181,11 +183,9 @@ export function Gantt() {
   }, [pxPerDay]);
 
   const shown = useMemo(() => {
-    if (!program || !preview || preview.delta === 0) return program;
-    if (preview.kind === 'project') return shiftPreviewProject(program, preview.id, preview.delta);
-    if (preview.kind === 'deliverable') return shiftDeliverablePure(program, preview.id, preview.delta).program;
-    return shiftPreviewTask(program, preview.id, preview.delta);
-  }, [preview, program]);
+    if (!program || !pendingMove || pendingMove.delta === 0) return program;
+    return applyMove(program, pendingMove).program;
+  }, [pendingMove, program]);
 
   const rows = useMemo(() => (shown ? buildRows(shown, collapsed, query) : []), [shown, collapsed, query]);
   const rowMetrics = useMemo(() => rows.map((row) => ({ height: lanesHeight(laneCountForRow(row, collapsed)) })), [rows, collapsed]);
@@ -257,6 +257,7 @@ export function Gantt() {
     event.preventDefault();
     event.stopPropagation();
     setSelection(kind === 'project' ? { kind: 'project', id } : kind === 'deliverable' ? { kind: 'deliverable', id } : { kind: 'task', id });
+    const baseDelta = pendingMove && pendingMove.kind === kind && pendingMove.id === id ? pendingMove.delta : 0;
     const pointerId = event.pointerId;
     const originScrollLeft = scroller.scrollLeft;
     const originScrollTop = scroller.scrollTop;
@@ -284,18 +285,14 @@ export function Gantt() {
       const next = dragDayDelta(originX, x, pxRef.current);
       if (next !== delta) {
         delta = next;
-        setPreview({ kind, id, delta });
+        const total = baseDelta + delta;
+        if (total === 0) cancelMove();
+        else stageMove({ kind, id, delta: total });
       }
     };
     const finish = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId || stopped) return;
-      const applied = delta;
       end();
-      if (applied !== 0) {
-        if (kind === 'project') shiftProject(id, applied);
-        else if (kind === 'deliverable') shiftDeliverable(id, applied);
-        else shiftTasks([id], applied);
-      }
     };
     const end = () => {
       if (stopped) return;
@@ -307,7 +304,6 @@ export function Gantt() {
       scroller.removeEventListener('scroll', lockScroll);
       scroller.classList.remove('dragging');
       dragCleanup.current = null;
-      setPreview(null);
     };
     dragCleanup.current = end;
     scroller.addEventListener('wheel', blockWheel, { passive: false });
@@ -323,8 +319,8 @@ export function Gantt() {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       const delta = event.key === 'ArrowRight' ? step : -step;
-      if (selection.kind === 'project') shiftProject(selection.id, delta);
-      else shiftTasks([selection.id], delta);
+      const base = pendingMove && pendingMove.kind === selection.kind && pendingMove.id === selection.id ? pendingMove.delta : 0;
+      stageMove({ kind: selection.kind, id: selection.id, delta: base + delta });
     }
   }
 
@@ -522,14 +518,6 @@ export function Gantt() {
       </div>
     </div>
   );
-}
-
-function shiftPreviewTask(program: Program, taskId: string, delta: number): Program {
-  return shiftTasksPure(program, [taskId], delta).program;
-}
-
-function shiftPreviewProject(program: Program, projectId: string, delta: number): Program {
-  return shiftProjectPure(program, projectId, delta).program;
 }
 
 function ghostStart(

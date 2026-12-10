@@ -87,12 +87,66 @@ function finish(
   directIds: Set<string>,
   requestedStarts: Map<string, string>,
   unlinkedDelta: Map<string, number>,
+  followDependents = true,
 ): Mutation {
-  const relaxed = relaxSchedule(allTasks(before), allTasks(draft), directIds);
+  const relaxed = relaxSchedule(allTasks(before), allTasks(draft), directIds, followDependents);
   let next = replaceTasks(draft, relaxed.tasks);
   next = syncDeliverables(before, next, unlinkedDelta);
   const cycles = findCycles(allTasks(next));
   return mutation(next, action, directIds, requestedStarts, relaxed.stable, cycles);
+}
+
+export function shiftSelection(
+  program: Program,
+  taskIds: string[],
+  deliverableIds: string[],
+  deltaDays: number,
+  followDependents: boolean,
+  pinUnselectedDeliverables: boolean,
+  action: string,
+): Mutation {
+  if (!deltaDays || (taskIds.length === 0 && deliverableIds.length === 0)) return emptyMutation(program);
+  const directIds = new Set(taskIds);
+  const requestedStarts = new Map<string, string>();
+  const originalDates = new Map<string, string>();
+  for (const taskOrder of program.taskOrders) {
+    for (const project of taskOrder.projects) {
+      for (const deliverable of project.deliverables) originalDates.set(deliverable.id, deliverable.date);
+    }
+  }
+  const draft: Program = {
+    ...program,
+    taskOrders: program.taskOrders.map((taskOrder) => ({
+      ...taskOrder,
+      projects: taskOrder.projects.map((project) => ({
+        ...project,
+        tasks: project.tasks.map((task) => {
+          if (!directIds.has(task.id)) return task;
+          const start = addDays(task.start, deltaDays);
+          requestedStarts.set(task.id, start);
+          return { ...task, start };
+        }),
+      })),
+    })),
+  };
+  const result = finish(program, draft, action, directIds, requestedStarts, new Map(), followDependents);
+  const next = {
+    ...result.program,
+    taskOrders: result.program.taskOrders.map((taskOrder) => ({
+      ...taskOrder,
+      projects: taskOrder.projects.map((project) => ({
+        ...project,
+        deliverables: project.deliverables.map((deliverable) => {
+          const original = originalDates.get(deliverable.id);
+          if (!original) return deliverable;
+          if (deliverableIds.includes(deliverable.id)) return { ...deliverable, date: addDays(original, deltaDays) };
+          if (pinUnselectedDeliverables) return { ...deliverable, date: original };
+          return deliverable;
+        }),
+      })),
+    })),
+  };
+  return { ...result, program: next };
 }
 
 export function shiftTasks(program: Program, ids: string[], deltaDays: number): Mutation {
