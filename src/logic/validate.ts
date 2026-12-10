@@ -1,7 +1,8 @@
 import { isIsoDate } from './dates';
 import { roundHours } from './format';
 import { isTaskCycle } from './cycle';
-import { SCHEMA_VERSION, type Assignment, type Dependency, type DependencyType, type Deliverable, type LaborCategory, type Person, type Program, type Project, type Task, type TaskCycle, type TaskOrder, type TaskTemplate, type TemplateStep } from '../types';
+import { weeklyCapacityFromDaily } from './people';
+import { SCHEMA_VERSION, type Assignment, type Dependency, type DependencyType, type Deliverable, type LaborCategory, type Person, type Program, type Project, type ProjectPreset, type Task, type TaskCycle, type TaskOrder, type TaskOrderFunds, type TaskTemplate, type TemplateStep } from '../types';
 
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
 
@@ -173,17 +174,36 @@ function normalizeTaskOrder(value: unknown, path: string, ids: Set<string>): Tas
     projects: needArray(record.projects, `${path}.projects`).map((item, index) =>
       normalizeProject(item, `${path}.projects[${index}]`, ids),
     ),
+    ...(record.funds !== undefined ? { funds: normalizeFunds(record.funds, `${path}.funds`) } : {}),
+  };
+}
+
+function normalizeFunds(value: unknown, path: string): TaskOrderFunds {
+  const record = needRecord(value, path);
+  return {
+    fundedCost: needNumber(record.fundedCost, `${path}.fundedCost`),
+    fundedFee: needNumber(record.fundedFee, `${path}.fundedFee`),
+    invoiced: needNumber(record.invoiced, `${path}.invoiced`),
+    incurredNotBilled: needNumber(record.incurredNotBilled, `${path}.incurredNotBilled`),
+    asOf: needDate(record.asOf, `${path}.asOf`),
   };
 }
 
 function normalizePerson(value: unknown, path: string, ids: Set<string>): Person {
   const record = needRecord(value, path);
   const notes = optionalString(record.notes, `${path}.notes`);
+  const daily = record.dailyCapacityHours === undefined ? undefined : needNumber(record.dailyCapacityHours, `${path}.dailyCapacityHours`, 0.1);
+  const weekly = record.weeklyCapacityHours === undefined && daily !== undefined
+    ? weeklyCapacityFromDaily(daily)
+    : needNumber(record.weeklyCapacityHours, `${path}.weeklyCapacityHours`, 1);
+  const rate = record.hourlyRate === undefined ? undefined : needNumber(record.hourlyRate, `${path}.hourlyRate`);
   return {
     id: needId(record.id, `${path}.id`, ids),
     name: needString(record.name, `${path}.name`),
     laborCategoryId: needString(record.laborCategoryId, `${path}.laborCategoryId`),
-    weeklyCapacityHours: needNumber(record.weeklyCapacityHours, `${path}.weeklyCapacityHours`, 1),
+    weeklyCapacityHours: weekly,
+    ...(daily !== undefined ? { dailyCapacityHours: daily } : {}),
+    ...(rate !== undefined ? { hourlyRate: rate } : {}),
     ...(notes ? { notes } : {}),
   };
 }
@@ -257,6 +277,62 @@ function normalizeTemplate(value: unknown, path: string, ids: Set<string>): Task
   };
 }
 
+function normalizePreset(value: unknown, path: string, ids: Set<string>): ProjectPreset {
+  const record = needRecord(value, path);
+  const tasks = needArray(record.tasks ?? [], `${path}.tasks`).map((item, index) => {
+    const task = needRecord(item, `${path}.tasks[${index}]`);
+    const cycle = optionalCycle(task.cycle, `${path}.tasks[${index}].cycle`);
+    const dependencies = needArray(task.dependencies ?? [], `${path}.tasks[${index}].dependencies`).map((dep, depIndex) => {
+      const link = needRecord(dep, `${path}.tasks[${index}].dependencies[${depIndex}]`);
+      const typeValue = link.type ?? 'FS';
+      if (typeof typeValue !== 'string' || !DEP_TYPES.includes(typeValue as DependencyType)) {
+        fail(`${path}.tasks[${index}].dependencies[${depIndex}].type must be FS, SS, FF, or SF.`);
+      }
+      return {
+        predecessorIndex: Math.round(needNumber(link.predecessorIndex, `${path}.tasks[${index}].dependencies[${depIndex}].predecessorIndex`)),
+        type: typeValue as DependencyType,
+        lagDays: Math.round(needNumber(link.lagDays ?? 0, `${path}.tasks[${index}].dependencies[${depIndex}].lagDays`, -3650)),
+      };
+    });
+    return {
+      name: needString(task.name, `${path}.tasks[${index}].name`),
+      laborCategoryId: needString(task.laborCategoryId, `${path}.tasks[${index}].laborCategoryId`),
+      offsetDays: Math.round(needNumber(task.offsetDays ?? 0, `${path}.tasks[${index}].offsetDays`, -3650)),
+      durationDays: Math.max(1, Math.round(needNumber(task.durationDays, `${path}.tasks[${index}].durationDays`, 1))),
+      hours: needNumber(task.hours, `${path}.tasks[${index}].hours`),
+      dependencies,
+      ...(cycle ? { cycle } : {}),
+    };
+  });
+  tasks.forEach((task, index) => {
+    for (const dependency of task.dependencies) {
+      if (dependency.predecessorIndex < 0 || dependency.predecessorIndex >= tasks.length || dependency.predecessorIndex === index) {
+        fail(`${path}.tasks[${index}] depends on a missing preset task.`);
+      }
+    }
+  });
+  const deliverables = needArray(record.deliverables ?? [], `${path}.deliverables`).map((item, index) => {
+    const deliverable = needRecord(item, `${path}.deliverables[${index}]`);
+    const linked = deliverable.linkedTaskIndex === undefined
+      ? undefined
+      : Math.round(needNumber(deliverable.linkedTaskIndex, `${path}.deliverables[${index}].linkedTaskIndex`));
+    if (linked !== undefined && (linked < 0 || linked >= tasks.length)) {
+      fail(`${path}.deliverables[${index}] links to a missing preset task.`);
+    }
+    return {
+      name: needString(deliverable.name, `${path}.deliverables[${index}].name`),
+      offsetDays: Math.round(needNumber(deliverable.offsetDays ?? 0, `${path}.deliverables[${index}].offsetDays`, -3650)),
+      ...(linked !== undefined ? { linkedTaskIndex: linked } : {}),
+    };
+  });
+  return {
+    id: needId(record.id, `${path}.id`, ids),
+    name: needString(record.name, `${path}.name`),
+    tasks,
+    deliverables,
+  };
+}
+
 export function validateProgram(input: unknown): Program {
   const record = needRecord(input, 'program');
   if (record.schemaVersion !== SCHEMA_VERSION) {
@@ -278,6 +354,9 @@ export function validateProgram(input: unknown): Program {
     taskOrders: needArray(record.taskOrders, 'taskOrders').map((item, index) =>
       normalizeTaskOrder(item, `taskOrders[${index}]`, ids),
     ),
+    ...(record.presets !== undefined
+      ? { presets: needArray(record.presets, 'presets').map((item, index) => normalizePreset(item, `presets[${index}]`, ids)) }
+      : {}),
   };
 
   const categoryIds = new Set(program.laborCategories.map((category) => category.id));
@@ -292,6 +371,13 @@ export function validateProgram(input: unknown): Program {
   for (const person of program.people) {
     if (!categoryIds.has(person.laborCategoryId)) {
       fail(`Person "${person.name}" uses unknown labor category "${person.laborCategoryId}".`);
+    }
+  }
+  for (const preset of program.presets ?? []) {
+    for (const task of preset.tasks) {
+      if (!categoryIds.has(task.laborCategoryId)) {
+        fail(`Preset "${preset.name}" task "${task.name}" uses unknown labor category "${task.laborCategoryId}".`);
+      }
     }
   }
   for (const template of program.templates) {

@@ -5,7 +5,7 @@ import { sampleProgram } from './sample';
 import { clearStoredProgram, loadStoredProgram, saveStoredProgram } from './storage';
 import type { Program } from './types';
 
-export type ViewId = 'gantt' | 'people' | 'hours' | 'plan';
+export type ViewId = 'gantt' | 'people' | 'hours' | 'funds' | 'plan';
 
 export type Selection =
   | { kind: 'task-order'; id: string }
@@ -21,6 +21,10 @@ export type DialogState =
   | { type: 'add-task-order' }
   | { type: 'add-person' }
   | { type: 'add-task'; projectId: string }
+  | { type: 'save-preset'; projectId: string }
+  | { type: 'project-from-preset' }
+  | { type: 'rename-preset'; presetId: string }
+  | { type: 'import-people' }
   | { type: 'confirm-clear' }
   | { type: 'confirm-load-sample' }
   | { type: 'confirm-delete' }
@@ -122,7 +126,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         report.moves.length > 0 ||
         report.deliverableMoves.length > 0 ||
         report.warnings.length > 0 ||
-        report.resolved.length > 0;
+        report.resolved.length > 0 ||
+        report.funds.length > 0;
       setImpact(meaningful ? report : null);
       setShowPrevious(true);
       setStatus(meaningful ? null : `${mutation.action}. No schedule conflicts.`);

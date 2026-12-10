@@ -328,6 +328,8 @@ export function addPerson(program: Program, person: Omit<Person, 'id'> & { id?: 
         name: person.name,
         laborCategoryId: person.laborCategoryId,
         weeklyCapacityHours: person.weeklyCapacityHours,
+        ...(person.dailyCapacityHours !== undefined ? { dailyCapacityHours: person.dailyCapacityHours } : {}),
+        ...(person.hourlyRate !== undefined ? { hourlyRate: person.hourlyRate } : {}),
         ...(person.notes ? { notes: person.notes } : {}),
       },
     ],
@@ -361,6 +363,22 @@ export interface NewProjectInput {
   fundedHours: number;
   start: string;
   templateId?: string;
+}
+
+export function insertProject(program: Program, taskOrderId: string, project: Project): Mutation {
+  const taskOrder = findTaskOrder(program, taskOrderId);
+  if (!taskOrder) return emptyMutation(program);
+  const draft: Program = {
+    ...program,
+    taskOrders: program.taskOrders.map((item) =>
+      item.id === taskOrderId ? { ...item, projects: [...item.projects, project] } : item,
+    ),
+  };
+  return finish(program, draft, `Added ${project.name}`, new Set(), new Map(), new Map());
+}
+
+export function replaceProgramFields(program: Program, next: Program, action: string): Mutation {
+  return finish(program, next, action, new Set(), new Map(), new Map());
 }
 
 export function addProject(program: Program, input: NewProjectInput): Mutation {

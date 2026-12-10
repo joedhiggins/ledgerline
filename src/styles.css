@@ -500,6 +500,17 @@ button.diamond { padding: 0; line-height: 0; }
   box-shadow: var(--shadow);
 }
 .boot { padding: 24px; }
+.day-flag { position: absolute; top: 4px; width: 3px; height: 26px; background: var(--red); opacity: 0.45; pointer-events: none; }
+.funds { padding: 12px; overflow: auto; }
+.funds-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.funds-table th, .funds-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: right; white-space: nowrap; }
+.funds-table td:first-child, .funds-table th:first-child { text-align: left; }
+.funds-table tr.totals { font-weight: 700; }
+.pct.ok { background: #d9efe4; }
+.pct.warn { background: #f6e6c6; }
+.pct.bad { background: #f6d6d1; color: var(--red); }
+.bad { color: var(--red); }
+.preset-list { display: flex; gap: 12px; flex-wrap: wrap; list-style: none; margin: 0; padding: 8px 12px; }
 
 @media (max-width: 1100px) {
   .workspace { flex-direction: column; }

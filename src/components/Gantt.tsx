@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
+import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
 import { shiftDeliverable as shiftDeliverablePure, shiftProject as shiftProjectPure, shiftTasks as shiftTasksPure } from '../logic/mutate';
@@ -135,12 +136,49 @@ export function Gantt() {
   const pxRef = useRef(pxPerDay);
   const didScroll = useRef(false);
   const dragCleanup = useRef<(() => void) | null>(null);
+  const pendingScroll = useRef<number | null>(null);
   pxRef.current = pxPerDay;
 
   useEffect(() => () => dragCleanup.current?.(), []);
   useEffect(() => {
     saveCollapsed(collapsed);
   }, [collapsed]);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const onWheel = (event: WheelEvent) => {
+      const zooming = event.ctrlKey || event.metaKey;
+      const panning = event.shiftKey && !zooming;
+      if (!zooming && !panning) return;
+      event.preventDefault();
+      if (panning) {
+        scroller.scrollLeft += event.deltaY !== 0 ? event.deltaY : event.deltaX;
+        return;
+      }
+      const current = pxRef.current;
+      const next = nextPxPerDay(current, event.deltaY);
+      if (next === current) return;
+      const viewportX = event.clientX - scroller.getBoundingClientRect().left;
+      pendingScroll.current = scrollLeftAfterZoom({
+        pxPerDay: current,
+        nextPxPerDay: next,
+        viewportX,
+        scrollLeft: scroller.scrollLeft,
+      });
+      setPxPerDay(next);
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => scroller.removeEventListener('wheel', onWheel);
+  }, [program?.id]);
+
+  useEffect(() => {
+    if (pendingScroll.current == null) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    scroller.scrollLeft = pendingScroll.current;
+    pendingScroll.current = null;
+  }, [pxPerDay]);
 
   const shown = useMemo(() => {
     if (!program || !preview || preview.delta === 0) return program;
@@ -198,7 +236,7 @@ export function Gantt() {
   function fit() {
     const scroller = scrollRef.current;
     const width = Math.max(480, (scroller?.clientWidth ?? 1100) - LABEL - 24);
-    setPxPerDay(Math.max(2.5, Math.min(18, Math.round((width / dayCount) * 10) / 10)));
+    setPxPerDay(Math.max(MIN_PX_PER_DAY, Math.min(MAX_PX_PER_DAY, Math.round((width / dayCount) * 10) / 10)));
   }
 
   function beginDrag(event: ReactPointerEvent<HTMLButtonElement>, kind: 'task' | 'project' | 'deliverable', id: string) {
@@ -315,8 +353,8 @@ export function Gantt() {
           aria-label="Filter the timeline"
         />
         <div className="zoom">
-          <button type="button" onClick={() => setPxPerDay((value) => Math.max(2.5, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
-          <button type="button" onClick={() => setPxPerDay((value) => Math.min(22, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
+          <button type="button" onClick={() => setPxPerDay((value) => Math.max(MIN_PX_PER_DAY, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
+          <button type="button" onClick={() => setPxPerDay((value) => Math.min(MAX_PX_PER_DAY, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
           <button type="button" onClick={fit}>Fit</button>
         </div>
         <span className="muted">{preview && preview.delta !== 0 ? `Preview ${formatDelta(preview.delta)}` : 'Drag a bar to shift it. Arrow keys nudge the selection.'}</span>

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { todayIso } from '../logic/dates';
 import { suggestCode, uid } from '../logic/format';
-import { addPerson, addProject, addTask, addTaskOrder } from '../logic/mutate';
+import { mergePeopleCsv, parsePeopleCsv, previewPeopleMerge } from '../logic/people-csv';
+import { weeklyCapacityFromDaily } from '../logic/people';
+import { presetFromProject, projectFromPreset, renamePreset, deletePreset, savePreset } from '../logic/presets';
+import { addPerson, addProject, addTask, addTaskOrder, insertProject, replaceProgramFields } from '../logic/mutate';
 import type { TaskCycle } from '../types';
 import { useStore } from '../store';
 import { AutoHoursControl, CycleField } from './AutoHours';
@@ -27,6 +30,10 @@ export function Dialogs() {
       {dialog.type === 'add-person' && program && <AddPerson />}
       {dialog.type === 'add-project' && program && <AddProject taskOrderId={dialog.taskOrderId} />}
       {dialog.type === 'add-task' && program && <AddTask projectId={dialog.projectId} />}
+      {dialog.type === 'save-preset' && program && <SavePreset projectId={dialog.projectId} />}
+      {dialog.type === 'project-from-preset' && program && <ProjectFromPreset />}
+      {dialog.type === 'rename-preset' && program && <RenamePreset presetId={dialog.presetId} />}
+      {dialog.type === 'import-people' && program && <ImportPeople />}
     </>
   );
 }
@@ -148,7 +155,8 @@ function AddPerson() {
   const { program, closeDialog, apply, setSelection } = useStore();
   const [name, setName] = useState('A. Sample');
   const [laborCategoryId, setLaborCategoryId] = useState(program?.laborCategories[0]?.id ?? '');
-  const [weeklyCapacityHours, setWeeklyCapacityHours] = useState(40);
+  const [dailyCapacityHours, setDailyCapacityHours] = useState(8);
+  const [hourlyRate, setHourlyRate] = useState(0);
   if (!program) return null;
   return (
     <Modal title="Add person" onClose={closeDialog}>
@@ -160,7 +168,8 @@ function AddPerson() {
           ))}
         </select>
       </label>
-      <label className="field">Weekly capacity<input type="number" min={1} value={weeklyCapacityHours} onChange={(event) => setWeeklyCapacityHours(Number(event.target.value))} /></label>
+      <label className="field">Capacity hours per day<input type="number" min={0.5} step={0.5} value={dailyCapacityHours} onChange={(event) => setDailyCapacityHours(Number(event.target.value))} /></label>
+      <label className="field">Hourly rate<input type="number" min={0} value={hourlyRate} onChange={(event) => setHourlyRate(Number(event.target.value))} /></label>
       <div className="dialog-actions">
         <button type="button" onClick={closeDialog}>Cancel</button>
         <button
@@ -169,7 +178,14 @@ function AddPerson() {
           onClick={() => {
             if (!name.trim() || !laborCategoryId) return;
             const id = uid('person');
-            apply(addPerson(program, { id, name: name.trim(), laborCategoryId, weeklyCapacityHours: Math.max(1, weeklyCapacityHours) }));
+            apply(addPerson(program, {
+              id,
+              name: name.trim(),
+              laborCategoryId,
+              dailyCapacityHours: Math.max(0.5, dailyCapacityHours),
+              weeklyCapacityHours: weeklyCapacityFromDaily(Math.max(0.5, dailyCapacityHours)),
+              hourlyRate: Math.max(0, hourlyRate),
+            }));
             setSelection({ kind: 'person', id });
             closeDialog();
           }}
@@ -344,6 +360,128 @@ function AddTask({ projectId }: { projectId: string }) {
           }}
         >
           Add task
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function SavePreset({ projectId }: { projectId: string }) {
+  const { program, closeDialog, apply } = useStore();
+  const project = program?.taskOrders.flatMap((item) => item.projects).find((item) => item.id === projectId);
+  const [name, setName] = useState(project ? `${project.name} preset` : 'Preset');
+  if (!program || !project) return null;
+  return (
+    <Modal title="Save project as preset" onClose={closeDialog}>
+      <p className="muted">Tasks, durations, offsets from the project start, cycles, dependencies, and deliverables are stored. People assignments are not.</p>
+      <label className="field">Preset name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <div className="dialog-actions">
+        <button type="button" onClick={closeDialog}>Cancel</button>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            apply(replaceProgramFields(program, savePreset(program, presetFromProject(project, name)), `Saved preset ${name.trim() || project.name}`));
+            closeDialog();
+          }}
+        >
+          Save preset
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function ProjectFromPreset() {
+  const { program, closeDialog, apply, setSelection, setView } = useStore();
+  const presets = program?.presets ?? [];
+  const [presetId, setPresetId] = useState(presets[0]?.id ?? '');
+  const [taskOrderId, setTaskOrderId] = useState(program?.taskOrders[0]?.id ?? '');
+  const [name, setName] = useState('Harrow sensor eval');
+  const [start, setStart] = useState(program?.taskOrders[0]?.popStart ?? todayIso());
+  if (!program) return null;
+  return (
+    <Modal title="New project from preset" onClose={closeDialog}>
+      {presets.length === 0 ? <p>Save a project as a preset first.</p> : null}
+      <label className="field">Preset
+        <select value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+          {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+        </select>
+      </label>
+      <label className="field">Task order
+        <select value={taskOrderId} onChange={(event) => setTaskOrderId(event.target.value)}>
+          {program.taskOrders.map((taskOrder) => <option key={taskOrder.id} value={taskOrder.id}>{taskOrder.number}</option>)}
+        </select>
+      </label>
+      <label className="field">Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <label className="field">Start<input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
+      <div className="dialog-actions">
+        <button type="button" onClick={closeDialog}>Cancel</button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!presetId || !taskOrderId || !name.trim()}
+          onClick={() => {
+            const preset = presets.find((item) => item.id === presetId);
+            if (!preset) return;
+            const project = projectFromPreset(preset, { name, code: suggestCode(name), start });
+            apply(insertProject(program, taskOrderId, project));
+            setSelection({ kind: 'project', id: project.id });
+            setView('gantt');
+            closeDialog();
+          }}
+        >
+          Create project
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function RenamePreset({ presetId }: { presetId: string }) {
+  const { program, closeDialog, apply } = useStore();
+  const preset = program?.presets?.find((item) => item.id === presetId);
+  const [name, setName] = useState(preset?.name ?? '');
+  if (!program || !preset) return null;
+  return (
+    <Modal title="Rename preset" onClose={closeDialog}>
+      <label className="field">Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <div className="dialog-actions">
+        <button type="button" onClick={closeDialog}>Cancel</button>
+        <button type="button" className="danger" onClick={() => { apply(replaceProgramFields(program, deletePreset(program, presetId), `Deleted preset ${preset.name}`)); closeDialog(); }}>Delete</button>
+        <button type="button" className="primary" onClick={() => { apply(replaceProgramFields(program, renamePreset(program, presetId, name), `Renamed preset to ${name.trim()}`)); closeDialog(); }}>Rename</button>
+      </div>
+    </Modal>
+  );
+}
+
+function ImportPeople() {
+  const { program, closeDialog, apply } = useStore();
+  const [text, setText] = useState('name,labor_category,rate,capacity_hours\nA. Sample,Planner,90,8');
+  const parsed = parsePeopleCsv(text);
+  const preview = program && parsed.errors.length === 0 ? previewPeopleMerge(program, parsed.rows) : [];
+  if (!program) return null;
+  return (
+    <Modal title="Import people" onClose={closeDialog}>
+      <p className="muted">Columns: name, labor_category, rate, capacity_hours. Matching names are updated. Nothing is removed.</p>
+      <label className="field">CSV<textarea value={text} onChange={(event) => setText(event.target.value)} rows={6} /></label>
+      {parsed.errors.length > 0 ? <ul>{parsed.errors.map((error) => <li key={error}>{error}</li>)}</ul> : (
+        <ul>
+          {preview.map((row) => <li key={row.name}>{row.action === 'add' ? 'Add' : 'Update'} {row.name} · {row.laborCategory} · ${row.rate}/h · {row.capacityHours}h/day</li>)}
+        </ul>
+      )}
+      <div className="dialog-actions">
+        <button type="button" onClick={closeDialog}>Cancel</button>
+        <button
+          type="button"
+          className="primary"
+          disabled={parsed.errors.length > 0 || parsed.rows.length === 0}
+          onClick={() => {
+            apply(replaceProgramFields(program, mergePeopleCsv(program, parsed.rows), `Imported ${parsed.rows.length} people`));
+            closeDialog();
+          }}
+        >
+          Apply import
         </button>
       </div>
     </Modal>

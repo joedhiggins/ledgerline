@@ -1,4 +1,5 @@
 import { formatShort } from '../logic/dates';
+import { formatMoney } from '../logic/funds';
 import { warningText } from '../logic/messages';
 import { useStore } from '../store';
 
@@ -47,6 +48,19 @@ export function ImpactPanel() {
           )}
         </div>
         <div>
+          <h3>Funds</h3>
+          {impact.funds.length === 0 ? <p className="muted">No change in projected under or overrun.</p> : (
+            <ul>
+              {impact.funds.map((row) => {
+                const delta = row.afterProjected - row.beforeProjected;
+                return (
+                  <li key={row.taskOrderId} className={row.afterProjected < -0.5 ? 'bad' : undefined}>
+                    {row.number}: projected {formatMoney(row.beforeProjected)} → {formatMoney(row.afterProjected)} ({delta < -0.5 ? formatMoney(delta) : `+${formatMoney(delta)}`})
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <h3>What moved</h3>
           <ul>
             {impact.moves.map((move) => (

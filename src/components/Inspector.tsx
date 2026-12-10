@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { dailyCapacityHours } from '../logic/people';
+import { weeklyCapacityFromDaily } from '../logic/people';
 import { formatHours, formatPercent, uid } from '../logic/format';
 import { overAllocatedPeople } from '../logic/load';
 import {
@@ -165,6 +167,7 @@ function ProjectForm({ program, id }: { program: Program; id: string }) {
           Save project
         </button>
         <button type="button" onClick={() => openDialog({ type: 'add-task', projectId: id })}>Add task</button>
+        <button type="button" onClick={() => openDialog({ type: 'save-preset', projectId: id })}>Save project as preset</button>
         <button
           type="button"
           onClick={() => apply(addDeliverable(program, id, {
@@ -349,7 +352,19 @@ function PersonForm({ program, id }: { program: Program; id: string }) {
           ))}
         </select>
       </label>
-      <label className="field">Weekly capacity (hours)<input type="number" min={1} value={draft.weeklyCapacityHours} onChange={(event) => setDraft({ ...draft, weeklyCapacityHours: Number(event.target.value) })} /></label>
+      <label className="field">Hourly rate<input type="number" min={0} value={draft.hourlyRate ?? 0} onChange={(event) => setDraft({ ...draft, hourlyRate: Number(event.target.value) })} /></label>
+      <label className="field">Capacity hours per day
+        <input
+          type="number"
+          min={0.5}
+          step={0.5}
+          value={draft.dailyCapacityHours ?? dailyCapacityHours(draft)}
+          onChange={(event) => {
+            const dailyCapacityHoursValue = Number(event.target.value);
+            setDraft({ ...draft, dailyCapacityHours: dailyCapacityHoursValue, weeklyCapacityHours: weeklyCapacityFromDaily(dailyCapacityHoursValue) });
+          }}
+        />
+      </label>
       <label className="field">Notes<textarea value={draft.notes ?? ''} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
       <div className="form-actions">
         <button type="button" className="primary" onClick={() => apply(updatePerson(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }))}>Save person</button>

@@ -1,0 +1,635 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ledgerline/data-schema.json",
+  "title": "Ledgerline plan file",
+  "description": "JSON export and import for Ledgerline. All data stays on the local machine. Names in examples are fictional.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "summary",
+    "laborCategories",
+    "people",
+    "templates",
+    "taskOrders"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string"
+    },
+    "laborCategories": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/laborCategory"
+      }
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/template"
+      }
+    },
+    "taskOrders": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/taskOrder"
+      }
+    },
+    "presets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/preset"
+      }
+    }
+  },
+  "$defs": {
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "hours": {
+      "type": "number",
+      "minimum": 0
+    },
+    "dependencyType": {
+      "enum": [
+        "FS",
+        "SS",
+        "FF",
+        "SF"
+      ]
+    },
+    "laborCategory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "color"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "laborCategoryId",
+        "weeklyCapacityHours"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "laborCategoryId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "weeklyCapacityHours": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "dailyCapacityHours": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Hours on one weekday. When omitted, weekly capacity divided by five is used."
+        },
+        "hourlyRate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "predecessorId",
+        "type",
+        "lagDays"
+      ],
+      "properties": {
+        "predecessorId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "$ref": "#/$defs/dependencyType"
+        },
+        "lagDays": {
+          "type": "integer"
+        }
+      }
+    },
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "personId",
+        "hours"
+      ],
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hours": {
+          "$ref": "#/$defs/hours"
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "laborCategoryId",
+        "start",
+        "durationDays",
+        "hours",
+        "assignments",
+        "dependencies"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "laborCategoryId": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/date"
+        },
+        "durationDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hours": {
+          "$ref": "#/$defs/hours"
+        },
+        "assignments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assignment"
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dependency"
+          }
+        },
+        "cycle": {
+          "description": "Optional. When omitted, Ledgerline infers planning, reporting, execution, or other from the task name.",
+          "enum": [
+            "planning",
+            "reporting",
+            "execution",
+            "other"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "deliverable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "date"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "$ref": "#/$defs/date"
+        },
+        "linkedTaskId": {
+          "type": "string"
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "code",
+        "summary",
+        "popStart",
+        "popEnd",
+        "ceilingHours",
+        "fundedHours",
+        "tasks",
+        "deliverables"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string"
+        },
+        "popStart": {
+          "$ref": "#/$defs/date"
+        },
+        "popEnd": {
+          "$ref": "#/$defs/date"
+        },
+        "ceilingHours": {
+          "$ref": "#/$defs/hours"
+        },
+        "fundedHours": {
+          "$ref": "#/$defs/hours"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/deliverable"
+          }
+        }
+      }
+    },
+    "taskOrder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "number",
+        "title",
+        "pws",
+        "ceilingHours",
+        "fundedHours",
+        "popStart",
+        "popEnd",
+        "projects"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "number": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pws": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ceilingHours": {
+          "$ref": "#/$defs/hours"
+        },
+        "fundedHours": {
+          "$ref": "#/$defs/hours"
+        },
+        "popStart": {
+          "$ref": "#/$defs/date"
+        },
+        "popEnd": {
+          "$ref": "#/$defs/date"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/project"
+          }
+        },
+        "funds": {
+          "$ref": "#/$defs/funds"
+        }
+      }
+    },
+    "funds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fundedCost",
+        "fundedFee",
+        "invoiced",
+        "incurredNotBilled",
+        "asOf"
+      ],
+      "properties": {
+        "fundedCost": {
+          "$ref": "#/$defs/hours"
+        },
+        "fundedFee": {
+          "$ref": "#/$defs/hours"
+        },
+        "invoiced": {
+          "$ref": "#/$defs/hours"
+        },
+        "incurredNotBilled": {
+          "$ref": "#/$defs/hours"
+        },
+        "asOf": {
+          "$ref": "#/$defs/date",
+          "description": "Sunday before the status report. Forecast uses assigned hours after this date."
+        }
+      }
+    },
+    "presetTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "laborCategoryId",
+        "offsetDays",
+        "durationDays",
+        "hours",
+        "dependencies"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "laborCategoryId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offsetDays": {
+          "type": "integer"
+        },
+        "durationDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hours": {
+          "$ref": "#/$defs/hours"
+        },
+        "cycle": {
+          "enum": [
+            "planning",
+            "reporting",
+            "execution",
+            "other"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "predecessorIndex",
+              "type",
+              "lagDays"
+            ],
+            "properties": {
+              "predecessorIndex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "$ref": "#/$defs/dependencyType"
+              },
+              "lagDays": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "preset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "tasks",
+        "deliverables"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/presetTask"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "offsetDays"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "offsetDays": {
+                "type": "integer"
+              },
+              "linkedTaskIndex": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "templateStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "durationDays",
+        "hours",
+        "laborCategoryId",
+        "dependsOn"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "durationDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hours": {
+          "$ref": "#/$defs/hours"
+        },
+        "laborCategoryId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stepKey",
+              "type",
+              "lagDays"
+            ],
+            "properties": {
+              "stepKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "$ref": "#/$defs/dependencyType"
+              },
+              "lagDays": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "summary",
+        "steps",
+        "deliverables"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/templateStep"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "afterStepKey",
+              "offsetDays"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "afterStepKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "offsetDays": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
