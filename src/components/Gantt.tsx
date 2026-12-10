@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
+import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
+import { assignLanes, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
 import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
 import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
@@ -7,10 +8,9 @@ import { formatHours } from '../logic/format';
 import { shiftDeliverable as shiftDeliverablePure, shiftProject as shiftProjectPure, shiftTasks as shiftTasksPure } from '../logic/mutate';
 import { categoryColor, personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
-import type { Deliverable, Program, Project, Task, TaskOrder } from '../types';
+import type { Program, Project, Task, TaskOrder } from '../types';
 
 const LABEL = 300;
-const ROW = 34;
 const HEAD = 52;
 
 interface Row {
@@ -188,6 +188,17 @@ export function Gantt() {
   }, [preview, program]);
 
   const rows = useMemo(() => (shown ? buildRows(shown, collapsed, query) : []), [shown, collapsed, query]);
+  const rowMetrics = useMemo(() => rows.map((row) => ({ height: lanesHeight(laneCountForRow(row, collapsed)) })), [rows, collapsed]);
+  const rowTops = useMemo(() => {
+    const tops: number[] = [];
+    let y = 0;
+    for (const metric of rowMetrics) {
+      tops.push(y);
+      y += metric.height;
+    }
+    return tops;
+  }, [rowMetrics]);
+  const bodyHeight = rowTops.length === 0 ? 0 : rowTops[rowTops.length - 1]! + rowMetrics[rowMetrics.length - 1]!.height;
   const bounds = useMemo(() => (shown ? boundsOf(shown) : boundsOf(program!)), [shown, program]);
   const dayCount = Math.max(1, diffDays(bounds.start, bounds.end) + 1);
   const timelineWidth = dayCount * pxPerDay;
@@ -332,8 +343,8 @@ export function Gantt() {
       if (predIndex === undefined || !predRow?.task) continue;
       const x1 = xOf(addDays(taskEnd(predRow.task.start, predRow.task.durationDays), 1));
       const x2 = xOf(row.task.start);
-      const y1 = predIndex * ROW + ROW / 2;
-      const y2 = succIndex * ROW + ROW / 2;
+      const y1 = rowTops[predIndex]! + rowMetrics[predIndex]!.height / 2;
+      const y2 = rowTops[succIndex]! + rowMetrics[succIndex]!.height / 2;
       arrows.push({
         key: `${dep.predecessorId}-${row.task.id}-${dep.type}`,
         d: arrowPath(x1, y1, x2, y2),
@@ -356,6 +367,9 @@ export function Gantt() {
           <button type="button" onClick={() => setPxPerDay((value) => Math.max(MIN_PX_PER_DAY, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
           <button type="button" onClick={() => setPxPerDay((value) => Math.min(MAX_PX_PER_DAY, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
           <button type="button" onClick={fit}>Fit</button>
+          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'task-orders'))}>Task orders</button>
+          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'projects'))}>Projects</button>
+          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'expanded'))}>Expand all</button>
         </div>
         <span className="muted">{preview && preview.delta !== 0 ? `Preview ${formatDelta(preview.delta)}` : 'Drag a bar to shift it. Arrow keys nudge the selection.'}</span>
         <span className="spacer" />
@@ -380,7 +394,7 @@ export function Gantt() {
         aria-label="Task order timeline"
         onKeyDown={onKey}
       >
-        <div className="gantt-canvas" style={{ width: LABEL + timelineWidth, minHeight: HEAD + rows.length * ROW }}>
+        <div className="gantt-canvas" style={{ width: LABEL + timelineWidth, minHeight: HEAD + bodyHeight }}>
           <div className="gantt-head" style={{ width: LABEL + timelineWidth }}>
             <div className="gantt-label">Task order / project / task</div>
             <div className="gantt-time" style={{ width: timelineWidth }}>
@@ -392,10 +406,10 @@ export function Gantt() {
               ))}
             </div>
           </div>
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const selected = selection?.kind === row.selection.kind && selection.id === row.selection.id;
             return (
-              <div key={row.key} className={`gantt-row ${row.kind} ${selected ? 'selected' : ''} ${row.kind === 'project' && collapsed[row.key] ? 'collapsed' : ''}`}>
+              <div key={row.key} className={`gantt-row ${row.kind} ${selected ? 'selected' : ''} ${row.kind === 'project' && collapsed[row.key] ? 'collapsed' : ''}`} style={{ height: rowMetrics[index]?.height }}>
                 <div className="gantt-label" style={{ paddingLeft: 8 + row.depth * 14 }}>
                   {(row.kind === 'to' || row.kind === 'project') && (
                     <button
@@ -425,37 +439,35 @@ export function Gantt() {
                 </div>
                 <div className="gantt-time" style={{ width: timelineWidth }}>
                   {row.kind === 'to' && (
-                    <div
-                      className="pop-band"
-                      style={{ left: xOf(row.taskOrder.popStart), width: (diffDays(row.taskOrder.popStart, row.taskOrder.popEnd) + 1) * pxPerDay }}
-                      title={`${row.taskOrder.number} PoP ${formatShort(row.taskOrder.popStart)} – ${formatShort(row.taskOrder.popEnd)}`}
-                    />
-                  )}
-                  {row.kind === 'project' && row.project && (
-                    <>
-                      <ProjectBar
-                        project={row.project}
-                        collapsed={Boolean(collapsed[row.project.id])}
+                    collapsed[row.taskOrder.id] ? (
+                      <OrderSummary
+                        taskOrder={row.taskOrder}
                         pxPerDay={pxPerDay}
                         origin={bounds.start}
-                        onDrag={(event) => beginDrag(event, 'project', row.project!.id)}
+                        selectedId={selectedId}
+                        onSelectProject={(id) => setSelection({ kind: 'project', id })}
+                        onSelectDeliverable={(id) => setSelection({ kind: 'deliverable', id })}
                       />
-                      <div className="bar-diamonds">
-                        {row.project.deliverables.map((deliverable, index) => (
-                          <DeliverableMark
-                            key={deliverable.id}
-                            deliverable={deliverable}
-                            left={xOf(deliverable.date) + pxPerDay / 2 + index * 3}
-                            ghostLeft={(() => {
-                              const ghost = ghostDeliverable(original, deliverable.id, impact, showPrevious, preview);
-                              return ghost && ghost !== deliverable.date ? xOf(ghost) + pxPerDay / 2 + index * 3 : null;
-                            })()}
-                            conflict={conflictDeliverables.has(deliverable.id)}
-                            onDrag={(event) => beginDrag(event, 'deliverable', deliverable.id)}
-                          />
-                        ))}
-                      </div>
-                    </>
+                    ) : (
+                      <div
+                        className="pop-band"
+                        style={{ left: xOf(row.taskOrder.popStart), width: (diffDays(row.taskOrder.popStart, row.taskOrder.popEnd) + 1) * pxPerDay }}
+                        title={`${row.taskOrder.number} PoP ${formatShort(row.taskOrder.popStart)} – ${formatShort(row.taskOrder.popEnd)}`}
+                      />
+                    )
+                  )}
+                  {row.kind === 'project' && row.project && (
+                    <ProjectBar
+                      project={row.project}
+                      collapsed={Boolean(collapsed[row.project.id])}
+                      pxPerDay={pxPerDay}
+                      origin={bounds.start}
+                      conflictDeliverables={conflictDeliverables}
+                      selectedId={selectedId}
+                      onDrag={(event) => beginDrag(event, 'project', row.project!.id)}
+                      onSelectTask={(id) => setSelection({ kind: 'task', id })}
+                      onDragDeliverable={(event, id) => beginDrag(event, 'deliverable', id)}
+                    />
                   )}
                   {row.kind === 'task' && row.task && (
                     <TaskBars
@@ -491,7 +503,7 @@ export function Gantt() {
               </div>
             );
           })}
-          <svg className="deps" style={{ left: LABEL, top: HEAD, width: timelineWidth, height: rows.length * ROW }} aria-hidden="true">
+          <svg className="deps" style={{ left: LABEL, top: HEAD, width: timelineWidth, height: bodyHeight }} aria-hidden="true">
             <defs>
               <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
                 <path d="M0,0 L7,3 L0,6 Z" fill="#8b97a3" />
@@ -582,46 +594,163 @@ function ProjectBar({
   collapsed,
   pxPerDay,
   origin,
+  conflictDeliverables,
+  selectedId,
   onDrag,
+  onSelectTask,
+  onDragDeliverable,
 }: {
   project: Project;
   collapsed: boolean;
   pxPerDay: number;
   origin: string;
+  conflictDeliverables: Set<string>;
+  selectedId: string;
   onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onSelectTask: (id: string) => void;
+  onDragDeliverable: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
 }) {
-  const starts = project.tasks.map((task) => task.start);
-  const ends = project.tasks.map((task) => taskEnd(task.start, task.durationDays));
-  const start = starts.length ? starts.reduce((a, b) => (a < b ? a : b)) : project.popStart;
-  const end = ends.length ? ends.reduce((a, b) => (a > b ? a : b)) : project.popEnd;
-  const left = diffDays(origin, start) * pxPerDay;
-  const width = Math.max(pxPerDay, (diffDays(start, end) + 1) * pxPerDay);
-  const segments = taskSegments(project, start, pxPerDay);
-  const segmentTitle = segments.map((segment) => `${segment.name} (${segment.cycle})`).join(', ');
+  const span = spanOf(project.tasks.map((task) => task.start), project.tasks.map((task) => taskEnd(task.start, task.durationDays)), project.popStart, project.popEnd);
+  const left = diffDays(origin, span.start) * pxPerDay;
+  const width = Math.max(pxPerDay, (diffDays(span.start, span.end) + 1) * pxPerDay);
+  if (!collapsed) {
+    return (
+      <button
+        type="button"
+        className="bar project-bar"
+        data-testid={`project-bar-${project.id}`}
+        style={{ left, width, touchAction: 'none' }}
+        title={`${project.name}. Drag to shift the project. ${formatShort(span.start)} – ${formatShort(span.end)}`}
+        aria-label={`${project.name}, drag to shift the project`}
+        onPointerDown={onDrag}
+      >
+        <span className="bar-caption">{width > 80 ? project.name : project.code}</span>
+      </button>
+    );
+  }
+  const segments = taskSegments(project, span.start, pxPerDay);
+  const lanes = assignLanes(segments.map((segment) => ({ id: segment.id, start: segment.start, end: segment.end })));
   return (
-    <button
-      type="button"
-      className={`bar project-bar ${collapsed ? 'collapsed' : ''}`}
-      data-testid={`project-bar-${project.id}`}
-      style={{ left, width, touchAction: 'none' }}
-      title={`${project.name}. Drag to shift the project. ${formatShort(start)} – ${formatShort(end)}${segmentTitle ? `. ${segmentTitle}` : ''}`}
-      aria-label={`${project.name}, drag to shift the project`}
-      onPointerDown={onDrag}
-    >
-      <span className="segments" aria-hidden="true">
-        {segments.map((segment) => (
-          <i
+    <>
+      {segments.map((segment) => {
+        const lane = lanes.get(segment.id)?.lane ?? 0;
+        return (
+          <button
             key={segment.id}
-            className="segment"
+            type="button"
+            className={`bar lane-bar ${selectedId === segment.id ? 'moved' : ''}`}
+            data-testid={`lane-task-${segment.id}`}
             data-cycle={segment.cycle}
-            style={{ left: segment.left, width: segment.width, background: segment.color, zIndex: segment.layer }}
+            style={{ left: left + segment.left, width: segment.width, top: laneTop(lane), height: LANE_PITCH - 4, background: segment.color }}
             title={`${segment.name} · ${segment.cycle}`}
+            onMouseEnter={() => onSelectTask(segment.id)}
+            onClick={() => onSelectTask(segment.id)}
+          >
+            {segment.width > 72 ? segment.name : ''}
+          </button>
+        );
+      })}
+      {project.deliverables.map((deliverable) => {
+        const lane = deliverable.linkedTaskId ? lanes.get(deliverable.linkedTaskId)?.lane ?? 0 : 0;
+        return (
+          <button
+            key={deliverable.id}
+            type="button"
+            className={`diamond lane-diamond ${conflictDeliverables.has(deliverable.id) ? 'conflict' : ''}`}
+            style={{ left: diffDays(origin, deliverable.date) * pxPerDay + pxPerDay / 2, top: laneTop(lane) + 2 }}
+            title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
+            aria-label={`${deliverable.name}, ${formatShort(deliverable.date)}`}
+            onPointerDown={(event) => onDragDeliverable(event, deliverable.id)}
           />
-        ))}
-      </span>
-      <span className="bar-caption">{width > 80 ? project.name : project.code}</span>
-    </button>
+        );
+      })}
+    </>
   );
+}
+
+function OrderSummary({
+  taskOrder,
+  pxPerDay,
+  origin,
+  selectedId,
+  onSelectProject,
+  onSelectDeliverable,
+}: {
+  taskOrder: TaskOrder;
+  pxPerDay: number;
+  origin: string;
+  selectedId: string;
+  onSelectProject: (id: string) => void;
+  onSelectDeliverable: (id: string) => void;
+}) {
+  const spans = taskOrder.projects.map((project) => {
+    const span = spanOf(project.tasks.map((task) => task.start), project.tasks.map((task) => taskEnd(task.start, task.durationDays)), project.popStart, project.popEnd);
+    return { project, ...span };
+  });
+  const lanes = assignLanes(spans.map((item) => ({ id: item.project.id, start: item.start, end: item.end })));
+  return (
+    <>
+      {spans.map((item) => {
+        const lane = lanes.get(item.project.id)?.lane ?? 0;
+        const left = diffDays(origin, item.start) * pxPerDay;
+        const width = Math.max(pxPerDay, (diffDays(item.start, item.end) + 1) * pxPerDay);
+        const segments = taskSegments(item.project, item.start, pxPerDay);
+        return (
+          <button
+            key={item.project.id}
+            type="button"
+            className={`bar lane-bar project-summary ${selectedId === item.project.id ? 'moved' : ''}`}
+            data-testid={`lane-project-${item.project.id}`}
+            style={{ left, width, top: laneTop(lane), height: LANE_PITCH - 4 }}
+            title={item.project.name}
+            onMouseEnter={() => onSelectProject(item.project.id)}
+            onClick={() => onSelectProject(item.project.id)}
+          >
+            <span className="segments" aria-hidden="true">
+              {segments.map((segment) => (
+                <i key={segment.id} className="segment" style={{ left: segment.left, width: segment.width, background: segment.color }} />
+              ))}
+            </span>
+            <span className="bar-caption">{width > 80 ? item.project.name : item.project.code}</span>
+          </button>
+        );
+      })}
+      {taskOrder.projects.flatMap((project) => {
+        const lane = lanes.get(project.id)?.lane ?? 0;
+        return project.deliverables.map((deliverable) => (
+          <button
+            key={deliverable.id}
+            type="button"
+            className="diamond lane-diamond"
+            style={{ left: diffDays(origin, deliverable.date) * pxPerDay + pxPerDay / 2, top: laneTop(lane) + 2 }}
+            title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
+            onClick={() => onSelectDeliverable(deliverable.id)}
+          />
+        ));
+      })}
+    </>
+  );
+}
+
+function spanOf(starts: string[], ends: string[], fallbackStart: string, fallbackEnd: string): { start: string; end: string } {
+  const start = starts.length ? starts.reduce((a, b) => (a < b ? a : b)) : fallbackStart;
+  const end = ends.length ? ends.reduce((a, b) => (a > b ? a : b)) : fallbackEnd;
+  return { start, end };
+}
+
+function laneCountForRow(row: Row, collapsed: Record<string, boolean>): number {
+  if (row.kind === 'to' && collapsed[row.taskOrder.id]) {
+    const spans = row.taskOrder.projects.map((project) => {
+      const span = spanOf(project.tasks.map((task) => task.start), project.tasks.map((task) => taskEnd(task.start, task.durationDays)), project.popStart, project.popEnd);
+      return { id: project.id, ...span };
+    });
+    return assignLanes(spans).get(spans[0]?.id ?? '')?.laneCount ?? 1;
+  }
+  if (row.kind === 'project' && row.project && collapsed[row.project.id]) {
+    const items = row.project.tasks.map((task) => ({ id: task.id, start: task.start, end: taskEnd(task.start, task.durationDays) }));
+    return assignLanes(items).get(items[0]?.id ?? '')?.laneCount ?? 1;
+  }
+  return 1;
 }
 
 function taskSegments(project: Project, barStart: string, pxPerDay: number) {
@@ -636,39 +765,13 @@ function taskSegments(project: Project, barStart: string, pxPerDay: number) {
       name: task.name,
       cycle,
       color: cycleColor(cycle, occurrence),
+      start: task.start,
+      end: taskEnd(task.start, task.durationDays),
       left: diffDays(barStart, task.start) * pxPerDay,
       width: Math.max(pxPerDay, task.durationDays * pxPerDay),
       layer: index + 1,
     };
   });
-}
-
-function DeliverableMark({
-  deliverable,
-  left,
-  ghostLeft,
-  conflict,
-  onDrag,
-}: {
-  deliverable: Deliverable;
-  left: number;
-  ghostLeft: number | null;
-  conflict: boolean;
-  onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-}) {
-  return (
-    <span>
-      {ghostLeft !== null && <i className="diamond ghost" style={{ left: ghostLeft }} />}
-      <button
-        type="button"
-        className={`diamond ${conflict ? 'conflict' : ''}`}
-        style={{ left, touchAction: 'none' }}
-        title={`${deliverable.name} · ${formatShort(deliverable.date)}. Drag to move the date.`}
-        aria-label={`${deliverable.name}, ${formatShort(deliverable.date)}`}
-        onPointerDown={onDrag}
-      />
-    </span>
-  );
 }
 
 function TaskBars({

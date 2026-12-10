@@ -1,9 +1,12 @@
-import { useMemo } from 'react';
-import { addDays, diffDays, eachDate, formatDayMonth, isWeekend, maxIso, minIso, taskEnd } from '../logic/dates';
+import { useEffect, useMemo, useState } from 'react';
+import { collapsePeople, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
+import { cycleColor, resolveCycle } from '../logic/cycle';
+import { addDays, diffDays, eachDate, formatDayMonth, formatShort, isWeekend, maxIso, minIso, taskEnd } from '../logic/dates';
 import { formatHours } from '../logic/format';
+import { assignLanes, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
 import { dailyCapacityHours } from '../logic/people';
 import { useStore } from '../store';
-import type { Person, Program, Task } from '../types';
+import type { Deliverable, Person, Program, Task } from '../types';
 
 const LABEL = 220;
 
@@ -34,17 +37,26 @@ function personDayHours(program: Program, personId: string): Map<string, number>
 
 export function PeopleTimeline() {
   const { program, setSelection, selection, openDialog } = useStore();
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
+  useEffect(() => {
+    saveCollapsed(collapsed);
+  }, [collapsed]);
   const model = useMemo(() => {
     if (!program) return null;
     const dates: string[] = [];
     const rows = program.people.map((person) => {
-      const tasks: { task: Task; projectName: string; hours: number }[] = [];
+      const tasks: { task: Task; projectName: string; hours: number; deliverables: Deliverable[] }[] = [];
       for (const taskOrder of program.taskOrders) {
         for (const project of taskOrder.projects) {
           for (const task of project.tasks) {
             const assignment = task.assignments.find((item) => item.personId === person.id);
             if (!assignment) continue;
-            tasks.push({ task, projectName: project.name, hours: assignment.hours });
+            tasks.push({
+              task,
+              projectName: project.name,
+              hours: assignment.hours,
+              deliverables: project.deliverables.filter((item) => item.linkedTaskId === task.id),
+            });
             dates.push(task.start, taskEnd(task.start, task.durationDays));
           }
         }
@@ -61,8 +73,17 @@ export function PeopleTimeline() {
   const px = 16;
   const width = dayCount * px;
 
+  const personIds = program.people.map((person) => person.id);
   return (
     <div className="people-timeline" data-testid="people-timeline">
+      <div className="toolbar">
+        <div className="zoom" role="group" aria-label="People collapse">
+          <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, true))}>Task orders</button>
+          <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, false))}>Projects</button>
+          <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, false))}>Expand all</button>
+        </div>
+        <span className="muted">Task orders packs each person's tasks into lanes. Projects and Expand all open every person.</span>
+      </div>
       <div className="people-scroll">
         <div style={{ width: LABEL + width }}>
           <div className="gantt-head">
@@ -86,6 +107,8 @@ export function PeopleTimeline() {
               origin={model.start}
               px={px}
               width={width}
+              collapsed={Boolean(collapsed[row.person.id])}
+              onToggle={() => setCollapsed((current) => toggleCollapsed(current, row.person.id))}
               selectedTaskId={selection?.kind === 'task' ? selection.id : ''}
               onTask={(id) => setSelection({ kind: 'task', id })}
               onPerson={() => setSelection({ kind: 'person', id: row.person.id })}
@@ -108,17 +131,21 @@ function PersonRow({
   origin,
   px,
   width,
+  collapsed,
+  onToggle,
   selectedTaskId,
   onTask,
   onPerson,
   onRemove,
 }: {
   person: Person;
-  tasks: { task: Task; projectName: string; hours: number }[];
+  tasks: { task: Task; projectName: string; hours: number; deliverables: Deliverable[] }[];
   days: Map<string, number>;
   origin: string;
   px: number;
   width: number;
+  collapsed: boolean;
+  onToggle: () => void;
   selectedTaskId: string;
   onTask: (id: string) => void;
   onPerson: () => void;
@@ -126,9 +153,24 @@ function PersonRow({
 }) {
   const capacity = dailyCapacityHours(person);
   const flags = [...days.entries()].filter(([, hours]) => hours > capacity + 0.05);
+  const ordered = [...tasks].sort((a, b) => a.task.start.localeCompare(b.task.start) || a.task.name.localeCompare(b.task.name));
+  const seen: Record<string, number> = {};
+  const painted = ordered.map((item) => {
+    const cycle = resolveCycle(item.task);
+    const occurrence = seen[cycle] ?? 0;
+    seen[cycle] = occurrence + 1;
+    return { ...item, cycle, color: cycleColor(cycle, occurrence) };
+  });
+  const lanes = collapsed
+    ? assignLanes(painted.map((item) => ({ id: item.task.id, start: item.task.start, end: taskEnd(item.task.start, item.task.durationDays) })))
+    : null;
+  const height = collapsed ? lanesHeight(lanes?.get(painted[0]?.task.id ?? '')?.laneCount ?? 1) : undefined;
   return (
-    <div className="gantt-row">
+    <div className={`gantt-row ${collapsed ? 'collapsed' : ''}`} style={height ? { height } : undefined}>
       <div className="gantt-label">
+        <button type="button" className="chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${person.name}`} onClick={onToggle}>
+          {collapsed ? '▸' : '▾'}
+        </button>
         <button type="button" className="label-text" onClick={onPerson}>
           <strong>{person.name}</strong>
           <span>{formatHours(capacity)}h / weekday</span>
@@ -139,22 +181,38 @@ function PersonRow({
         {flags.map(([date]) => (
           <i key={date} className="day-flag" style={{ left: diffDays(origin, date) * px }} title={`${person.name} is over ${formatHours(capacity)}h on ${date}`} />
         ))}
-        {tasks.map((item) => {
+        {painted.map((item) => {
           const located = item.task;
           const left = diffDays(origin, located.start) * px;
           const barWidth = Math.max(px, located.durationDays * px);
+          const lane = lanes?.get(located.id)?.lane ?? 0;
           return (
             <button
               key={located.id}
               type="button"
-              className={`bar ${selectedTaskId === located.id ? 'moved' : ''}`}
-              style={{ left, width: barWidth, background: '#1f6f6a' }}
-              title={`${located.name} · ${item.projectName} · ${formatHours(item.hours)}h`}
+              className={`bar lane-bar ${selectedTaskId === located.id ? 'moved' : ''}`}
+              data-testid={`person-task-${located.id}`}
+              style={{ left, width: barWidth, top: collapsed ? laneTop(lane) : 8, height: collapsed ? LANE_PITCH - 4 : undefined, background: item.color }}
+              title={`${located.name} · ${item.projectName} · ${item.cycle} · ${formatHours(item.hours)}h`}
+              onMouseEnter={() => onTask(located.id)}
               onClick={() => onTask(located.id)}
             >
               {barWidth > 72 ? located.name : ''}
             </button>
           );
+        })}
+        {collapsed && painted.flatMap((item) => {
+          const lane = lanes?.get(item.task.id)?.lane ?? 0;
+          return item.deliverables.map((deliverable) => (
+            <button
+              key={deliverable.id}
+              type="button"
+              className="diamond lane-diamond"
+              style={{ left: diffDays(origin, deliverable.date) * px + px / 2, top: laneTop(lane) + 2 }}
+              title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
+              onClick={() => onTask(item.task.id)}
+            />
+          ));
         })}
       </div>
     </div>

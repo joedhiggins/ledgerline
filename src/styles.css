@@ -218,6 +218,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .gantt-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
 .gantt-canvas { position: relative; }
 .gantt-row { display: flex; height: var(--row); border-bottom: 1px solid #eee8dc; }
+.lane-bar { padding: 0; overflow: hidden; cursor: pointer; }
+.lane-bar .segments { display: block; position: absolute; inset: 0; }
+.diamond.lane-diamond { transform: translate(-5px, 0) rotate(45deg); z-index: 3; }
 .gantt-row.to { background: #e7eef3; font-weight: 650; }
 .gantt-row.project { background: #f3f0e7; }
 .gantt-row.selected { background: #efe2c6; }
