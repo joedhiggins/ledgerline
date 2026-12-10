@@ -368,7 +368,7 @@ function PersonForm({ program, id }: { program: Program; id: string }) {
           ))}
         </select>
       </label>
-      <label className="field">Hourly rate<input type="number" min={0} value={draft.hourlyRate ?? 0} onChange={(event) => setDraft({ ...draft, hourlyRate: Number(event.target.value) })} /></label>
+      <label className="field">Fully burdened rate ($/h)<input type="number" min={0} value={draft.hourlyRate ?? 0} onChange={(event) => setDraft({ ...draft, hourlyRate: Number(event.target.value) })} /></label>
       <label className="field">Capacity hours per day
         <input
           type="number"

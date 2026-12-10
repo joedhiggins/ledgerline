@@ -28,6 +28,7 @@ const HEADER_FIELDS: Record<string, 'name' | 'laborCategory' | 'rate' | 'capacit
   category: 'laborCategory',
   rate: 'rate',
   hourlyrate: 'rate',
+  burdenedrate: 'rate',
   capacityhours: 'capacityHours',
   capacity: 'capacityHours',
   dailyhours: 'capacityHours',

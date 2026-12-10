@@ -134,7 +134,8 @@
         },
         "hourlyRate": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Fully burdened rate ($/h). Forecast is assigned hours times this rate, with no fee or other add-on."
         },
         "notes": {
           "type": "string"

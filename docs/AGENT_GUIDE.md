@@ -8,7 +8,7 @@ Real program, contract, and person data stays on local machines and local agents
 
 The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, and funds. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. `schemaVersion` is `1`. Extra properties are rejected.
 
-People may include `hourlyRate` and `dailyCapacityHours`. Older files have only `weeklyCapacityHours`. When `dailyCapacityHours` is missing, the board uses the weekly capacity divided by five.
+People may include `hourlyRate` and `dailyCapacityHours`. `hourlyRate` is the fully burdened rate ($/h). Older files have only `weeklyCapacityHours`. When `dailyCapacityHours` is missing, the board uses the weekly capacity divided by five. A people CSV names that rate `rate` and also accepts `burdened_rate`.
 
 A task `cycle` may be `planning`, `reporting`, `execution`, or `other`. When it is missing, the board infers it from the task name.
 
@@ -16,7 +16,7 @@ A task order may include `funds`:
 
 - `fundedCost` and `fundedFee` are money amounts. Total is their sum.
 - `invoiced` and `incurredNotBilled` are money already recorded.
-- `asOf` is the Sunday before the status report. Forecast uses assigned hours after that Sunday, through the task end or the task order's period of performance, whichever is earlier, times each person's hourly rate.
+- `asOf` is the Sunday before the status report. Forecast is assigned hours after that Sunday, through the task end or the task order's period of performance, whichever is earlier, times each person's fully burdened rate. There is no fee or other add-on on top of that rate.
 
 Presets are under `presets`. Each preset stores tasks and deliverables as day offsets from a project start, plus durations, cycles, and dependencies by task index. People assignments are not part of a preset.
 

@@ -56,7 +56,7 @@
         "laborCategoryId": { "type": "string", "minLength": 1 },
         "weeklyCapacityHours": { "type": "number", "exclusiveMinimum": 0 },
         "dailyCapacityHours": { "type": "number", "exclusiveMinimum": 0, "description": "Hours on one weekday. When omitted, weekly capacity divided by five is used." },
-        "hourlyRate": { "type": "number", "minimum": 0 },
+        "hourlyRate": { "type": "number", "minimum": 0, "description": "Fully burdened rate ($/h). Forecast is assigned hours times this rate, with no fee or other add-on." },
         "notes": { "type": "string" }
       }
     },

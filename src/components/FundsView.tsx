@@ -66,7 +66,7 @@ export function FundsView() {
         />
       </div>
       <p className="muted">
-        Forecast is assigned hours after each task order's as-of Sunday, through the task end or the period of performance, whichever is earlier, times that person's hourly rate.
+        Forecast is assigned hours after each task order's as-of Sunday, through the task end or the period of performance, whichever is earlier, times that person's fully burdened rate. There is no fee or other add-on.
         A negative projected balance is an overrun.
       </p>
       {preview && (

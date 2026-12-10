@@ -82,7 +82,7 @@ function weekdayShareAfter(task: Task, asOf: string, popEnd: string): number {
   return remaining / weekdays.length;
 }
 
-/** Assigned planned hours after `asOf`, through task end, and not past the task order's PoP end, times each rate. */
+/** Assigned planned hours after `asOf`, through task end, and not past the task order's PoP end, times each fully burdened rate. No fee is added. */
 export function forecastCost(program: Program, taskOrder: TaskOrder): number {
   const asOf = taskOrder.funds?.asOf;
   if (!asOf) return 0;

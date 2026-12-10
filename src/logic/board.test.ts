@@ -77,4 +77,10 @@ describe('people csv', () => {
     expect(quinn?.name).toBe('N. Quinn');
     expect(next.people.filter((person) => person.name === 'A. Rivera')).toHaveLength(1);
   });
+
+  it('accepts burdened_rate as the fully burdened rate column', () => {
+    const parsed = parsePeopleCsv('name,labor_category,burdened_rate,capacity_hours\nA. Rivera,Test engineer,130,6\n');
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows[0]?.rate).toBe(130);
+  });
 });
