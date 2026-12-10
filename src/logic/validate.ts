@@ -1,6 +1,7 @@
 import { isIsoDate } from './dates';
 import { roundHours } from './format';
-import { SCHEMA_VERSION, type Assignment, type Dependency, type DependencyType, type Deliverable, type LaborCategory, type Person, type Program, type Project, type Task, type TaskOrder, type TaskTemplate, type TemplateStep } from '../types';
+import { isTaskCycle } from './cycle';
+import { SCHEMA_VERSION, type Assignment, type Dependency, type DependencyType, type Deliverable, type LaborCategory, type Person, type Program, type Project, type Task, type TaskCycle, type TaskOrder, type TaskTemplate, type TemplateStep } from '../types';
 
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
 
@@ -100,6 +101,7 @@ function normalizeTask(value: unknown, path: string, ids: Set<string>): Task {
       return true;
     });
   const notes = optionalString(record.notes, `${path}.notes`);
+  const cycle = optionalCycle(record.cycle, `${path}.cycle`);
   return {
     id,
     name: needString(record.name, `${path}.name`),
@@ -109,8 +111,17 @@ function normalizeTask(value: unknown, path: string, ids: Set<string>): Task {
     hours,
     assignments: uniqueAssignments,
     dependencies,
+    ...(cycle ? { cycle } : {}),
     ...(notes ? { notes } : {}),
   };
+}
+
+function optionalCycle(value: unknown, path: string): TaskCycle | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !isTaskCycle(value)) {
+    fail(`${path} must be planning, reporting, execution, or other.`);
+  }
+  return value;
 }
 
 function normalizeDeliverable(value: unknown, path: string, ids: Set<string>): Deliverable {

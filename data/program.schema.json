@@ -86,6 +86,10 @@
         "hours": { "$ref": "#/$defs/hours" },
         "assignments": { "type": "array", "items": { "$ref": "#/$defs/assignment" } },
         "dependencies": { "type": "array", "items": { "$ref": "#/$defs/dependency" } },
+        "cycle": {
+          "description": "Optional. When omitted, Ledgerline infers planning, reporting, execution, or other from the task name.",
+          "enum": ["planning", "reporting", "execution", "other"]
+        },
         "notes": { "type": "string" }
       }
     },

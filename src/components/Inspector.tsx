@@ -18,6 +18,7 @@ import {
   updateTemplate,
 } from '../logic/mutate';
 import { categoryName, findDeliverable, findPerson, findProject, findTask, findTaskOrder, plannedHours } from '../logic/tree';
+import { AutoHoursControl, CycleField } from './AutoHours';
 import { useStore } from '../store';
 import type { DependencyType, Program, TemplateStep } from '../types';
 
@@ -192,6 +193,7 @@ function TaskForm({ program, id }: { program: Program; id: string }) {
       <h2>{located.task.name}</h2>
       <p className="muted">{located.project.name} · {located.taskOrder.number}</p>
       <label className="field">Name<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+      <CycleField name={draft.name} cycle={draft.cycle} onChange={(cycle) => setDraft({ ...draft, cycle })} />
       <label className="field">Labor category
         <select value={draft.laborCategoryId} onChange={(event) => setDraft({ ...draft, laborCategoryId: event.target.value })}>
           <option value="">Uncategorized</option>
@@ -203,6 +205,13 @@ function TaskForm({ program, id }: { program: Program; id: string }) {
       <label className="field">Start<input type="date" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} /></label>
       <label className="field">Duration (calendar days)<input type="number" min={1} value={draft.durationDays} onChange={(event) => setDraft({ ...draft, durationDays: Number(event.target.value) })} /></label>
       <label className="field">Task hours<input type="number" min={0} value={draft.hours} onChange={(event) => setDraft({ ...draft, hours: Number(event.target.value) })} /></label>
+      <AutoHoursControl
+        start={draft.start}
+        durationDays={draft.durationDays}
+        name={draft.name}
+        cycle={draft.cycle}
+        onApply={(hours) => setDraft({ ...draft, hours })}
+      />
       <h3>People</h3>
       {draft.assignments.map((assignment, index) => (
         <div key={`${assignment.personId}-${index}`} className="row-actions">

@@ -2,7 +2,7 @@ import { addDays, diffDays, formatDelta } from './dates';
 import { uid } from './format';
 import { findCycles, relaxSchedule } from './schedule';
 import { instantiateTemplate } from './template';
-import { allTasks, findProject, findTask, findTaskOrder } from './tree';
+import { allTasks, findDeliverable, findProject, findTask, findTaskOrder } from './tree';
 import type {
   Deliverable,
   DeliverablePatch,
@@ -238,6 +238,15 @@ export function updateProject(
     }
   }
   return finish(program, draft, `Updated ${patch.name ?? located.project.name}`, new Set(), new Map(), new Map());
+}
+
+export function shiftDeliverable(program: Program, deliverableId: string, deltaDays: number): Mutation {
+  if (!deltaDays) return emptyMutation(program);
+  const located = findDeliverable(program, deliverableId);
+  if (!located) return emptyMutation(program);
+  const date = addDays(located.deliverable.date, deltaDays);
+  const result = updateDeliverable(program, deliverableId, { date });
+  return { ...result, action: `Moved "${located.deliverable.name}" to ${date}` };
 }
 
 export function updateDeliverable(program: Program, deliverableId: string, patch: DeliverablePatch): Mutation {

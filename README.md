@@ -184,6 +184,7 @@ Field notes:
 | `fundedHours` | Hours currently funded. The hours view marks this separately from the ceiling. |
 | `popStart`, `popEnd` | Period of performance, inclusive. |
 | `durationDays` | Calendar days, inclusive of the start date. The bar runs through weekends. |
+| `cycle` | Optional. `planning`, `reporting`, `execution`, or `other`. If it is missing, the board infers it from the task name. |
 | `hours` | Planned hours counted against the ceiling. |
 | `assignments` | How those hours are split across people. Unassigned remainder still counts against the ceiling and does not land on a person. |
 | `dependencies.type` | `FS` finish-to-start, `SS` start-to-start, `FF` finish-to-finish, `SF` start-to-finish. |

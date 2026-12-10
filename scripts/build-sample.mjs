@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { inferCycle } from './cycle.mjs';
 
 function addDays(iso, days) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -52,6 +53,7 @@ function task(spec) {
       lagDays,
     })),
     ...(spec.notes ? { notes: spec.notes } : {}),
+    cycle: spec.cycle ?? inferCycle(spec.name),
   };
 }
 
