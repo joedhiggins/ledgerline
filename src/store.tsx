@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { analyzeImpact, type ImpactReport } from './logic/impact';
-import { shiftProject as shiftProjectMutation, shiftTasks as shiftTasksMutation, type Mutation } from './logic/mutate';
+import { shiftDeliverable as shiftDeliverableMutation, shiftProject as shiftProjectMutation, shiftTasks as shiftTasksMutation, type Mutation } from './logic/mutate';
 import { sampleProgram } from './sample';
 import { clearStoredProgram, loadStoredProgram, saveStoredProgram } from './storage';
 import type { Program } from './types';
@@ -50,6 +50,7 @@ interface StoreValue {
   apply: (mutation: Mutation) => void;
   shiftTasks: (ids: string[], delta: number) => void;
   shiftProject: (projectId: string, delta: number) => void;
+  shiftDeliverable: (deliverableId: string, delta: number) => void;
   dialog: DialogState;
   openDialog: (dialog: DialogState) => void;
   closeDialog: () => void;
@@ -222,6 +223,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = programRef.current;
         if (!current) return;
         apply(shiftProjectMutation(current, projectId, delta));
+      },
+      shiftDeliverable: (deliverableId, delta) => {
+        const current = programRef.current;
+        if (!current) return;
+        apply(shiftDeliverableMutation(current, deliverableId, delta));
       },
       dialog,
       openDialog: setDialog,

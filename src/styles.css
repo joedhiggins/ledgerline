@@ -224,7 +224,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .gantt-label {
   position: sticky;
   left: 0;
-  z-index: 2;
+  z-index: 4;
   width: var(--label);
   flex: none;
   display: flex;
@@ -262,7 +262,7 @@ button.diamond { padding: 0; line-height: 0; }
 .label-text { min-width: 0; }
 .label-text strong, .label-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label-text span, .sub { color: var(--ink-soft); font-size: 11px; font-weight: 400; }
-.gantt-time { position: relative; flex: none; height: 100%; }
+.gantt-time { position: relative; z-index: 0; flex: none; height: 100%; overflow: hidden; }
 .gantt-head {
   position: sticky;
   top: 0;
@@ -305,9 +305,11 @@ button.diamond { padding: 0; line-height: 0; }
 .project-bar.collapsed .bar-caption { display: none; }
 .segment { position: absolute; top: 0; height: 100%; pointer-events: none; }
 .bar-caption { position: relative; z-index: 1; }
-.bar-diamonds { display: none; }
+.bar-diamonds { display: none; pointer-events: none; }
 .gantt-row.collapsed .bar-diamonds { display: block; position: absolute; inset: 0; z-index: 2; }
 .bar-diamonds .diamond { pointer-events: auto; }
+.gantt-row.collapsed .project-bar { z-index: 1; }
+.gantt-label button.chevron { position: relative; z-index: 1; }
 .bar:active { cursor: grabbing; }
 .bar.project-bar { background: var(--navy-2); }
 .bar.ghost {
@@ -326,7 +328,8 @@ button.diamond { padding: 0; line-height: 0; }
   background: var(--brass);
   border: 1px solid white;
   transform: translate(-6px, 11px) rotate(45deg);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
 }
 .diamond.ghost { background: transparent; border-color: var(--brass); }
 .diamond.conflict { background: var(--red); }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
-import { shiftProject as shiftProjectPure, shiftTasks as shiftTasksPure } from '../logic/mutate';
+import { shiftDeliverable as shiftDeliverablePure, shiftProject as shiftProjectPure, shiftTasks as shiftTasksPure } from '../logic/mutate';
 import { categoryColor, personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
 import type { Deliverable, Program, Project, Task, TaskOrder } from '../types';
@@ -24,7 +25,7 @@ interface Row {
 }
 
 interface Preview {
-  kind: 'task' | 'project';
+  kind: 'task' | 'project' | 'deliverable';
   id: string;
   delta: number;
 }
@@ -48,7 +49,7 @@ function boundsOf(program: Program): { start: string; end: string } {
   return { start: addDays(start, -7), end: addDays(end, 14) };
 }
 
-function buildRows(program: Program, collapsed: Record<string, boolean>, query: string): Row[] {
+export function buildRows(program: Program, collapsed: Record<string, boolean>, query: string): Row[] {
   const needle = query.trim().toLowerCase();
   const rows: Row[] = [];
   for (const taskOrder of program.taskOrders) {
@@ -125,8 +126,8 @@ function monthEnd(iso: string): string {
 }
 
 export function Gantt() {
-  const { program, selection, setSelection, impact, showPrevious, shiftProject, shiftTasks } = useStore();
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const { program, selection, setSelection, impact, showPrevious, shiftProject, shiftTasks, shiftDeliverable } = useStore();
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [query, setQuery] = useState('');
   const [pxPerDay, setPxPerDay] = useState(8);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -137,12 +138,15 @@ export function Gantt() {
   pxRef.current = pxPerDay;
 
   useEffect(() => () => dragCleanup.current?.(), []);
+  useEffect(() => {
+    saveCollapsed(collapsed);
+  }, [collapsed]);
 
   const shown = useMemo(() => {
     if (!program || !preview || preview.delta === 0) return program;
-    return preview.kind === 'project'
-      ? shiftPreviewProject(program, preview.id, preview.delta)
-      : shiftPreviewTask(program, preview.id, preview.delta);
+    if (preview.kind === 'project') return shiftPreviewProject(program, preview.id, preview.delta);
+    if (preview.kind === 'deliverable') return shiftDeliverablePure(program, preview.id, preview.delta).program;
+    return shiftPreviewTask(program, preview.id, preview.delta);
   }, [preview, program]);
 
   const rows = useMemo(() => (shown ? buildRows(shown, collapsed, query) : []), [shown, collapsed, query]);
@@ -197,13 +201,13 @@ export function Gantt() {
     setPxPerDay(Math.max(2.5, Math.min(18, Math.round((width / dayCount) * 10) / 10)));
   }
 
-  function beginDrag(event: ReactPointerEvent<HTMLButtonElement>, kind: 'task' | 'project', id: string) {
+  function beginDrag(event: ReactPointerEvent<HTMLButtonElement>, kind: 'task' | 'project' | 'deliverable', id: string) {
     if (event.button !== 0) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
     event.preventDefault();
     event.stopPropagation();
-    setSelection(kind === 'project' ? { kind: 'project', id } : { kind: 'task', id });
+    setSelection(kind === 'project' ? { kind: 'project', id } : kind === 'deliverable' ? { kind: 'deliverable', id } : { kind: 'task', id });
     const pointerId = event.pointerId;
     const originScrollLeft = scroller.scrollLeft;
     const originScrollTop = scroller.scrollTop;
@@ -240,6 +244,7 @@ export function Gantt() {
       end();
       if (applied !== 0) {
         if (kind === 'project') shiftProject(id, applied);
+        else if (kind === 'deliverable') shiftDeliverable(id, applied);
         else shiftTasks([id], applied);
       }
     };
@@ -360,9 +365,11 @@ export function Gantt() {
                       className="chevron"
                       aria-expanded={!collapsed[row.key]}
                       aria-label={`${collapsed[row.key] ? 'Expand' : 'Collapse'} ${row.title}`}
+                      data-testid={`collapse-${row.key}`}
+                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
-                        setCollapsed((current) => ({ ...current, [row.key]: !current[row.key] }));
+                        setCollapsed((current) => toggleCollapsed(current, row.key));
                       }}
                     >
                       {collapsed[row.key] ? '▸' : '▾'}
@@ -406,7 +413,7 @@ export function Gantt() {
                               return ghost && ghost !== deliverable.date ? xOf(ghost) + pxPerDay / 2 + index * 3 : null;
                             })()}
                             conflict={conflictDeliverables.has(deliverable.id)}
-                            onSelect={() => setSelection({ kind: 'deliverable', id: deliverable.id })}
+                            onDrag={(event) => beginDrag(event, 'deliverable', deliverable.id)}
                           />
                         ))}
                       </div>
@@ -437,7 +444,7 @@ export function Gantt() {
                           style={{ left: xOf(deliverable.date) + pxPerDay / 2 + index * 3, background: conflictDeliverables.has(deliverable.id) ? undefined : undefined }}
                           title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
                           aria-label={`${deliverable.name}, ${formatShort(deliverable.date)}`}
-                          onClick={() => setSelection({ kind: 'deliverable', id: deliverable.id })}
+                          onPointerDown={(event) => beginDrag(event, 'deliverable', deliverable.id)}
                         />
                       </span>
                     );
@@ -603,13 +610,13 @@ function DeliverableMark({
   left,
   ghostLeft,
   conflict,
-  onSelect,
+  onDrag,
 }: {
   deliverable: Deliverable;
   left: number;
   ghostLeft: number | null;
   conflict: boolean;
-  onSelect: () => void;
+  onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <span>
@@ -617,10 +624,10 @@ function DeliverableMark({
       <button
         type="button"
         className={`diamond ${conflict ? 'conflict' : ''}`}
-        style={{ left }}
-        title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
+        style={{ left, touchAction: 'none' }}
+        title={`${deliverable.name} · ${formatShort(deliverable.date)}. Drag to move the date.`}
         aria-label={`${deliverable.name}, ${formatShort(deliverable.date)}`}
-        onClick={onSelect}
+        onPointerDown={onDrag}
       />
     </span>
   );
