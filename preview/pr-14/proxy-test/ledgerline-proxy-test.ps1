@@ -7,8 +7,9 @@
 
     powershell -ExecutionPolicy Bypass -File .\ledgerline-proxy-test.ps1
 
-  Open http://localhost:8080/ in Chrome. That redirects to the test page served
-  by this script, so the page and /v1 share an origin.
+  Save the test page as index.html in the site folder next to this script
+  (the script creates that folder). Then open http://localhost:8080/ in Chrome.
+  The page and /v1 share an origin. This script does not fetch GitHub Pages.
 
   Listens on http://localhost:8080/ so a non-admin account can bind it.
   http://127.0.0.1:8080/ is a different prefix. Uncomment it only after an
@@ -28,15 +29,29 @@ $ListenPrefix = 'http://localhost:8080/'
 # $ListenPrefix = 'http://127.0.0.1:8080/'
 
 $Upstream = 'https://api.genai.mil'
-$PagesOrigin = 'https://joedhiggins.github.io'
 $AllowedOrigins = @(
   'https://joedhiggins.github.io',
   'http://localhost:8080',
   'http://127.0.0.1:8080'
 )
 $AllowedPaths = @('/v1/models', '/v1/chat/completions')
-$TestPagePath = '/ledgerline/preview/pr-14/proxy-test/index.html'
+# Folder of files this script serves. Change this if you want them somewhere else.
+$SiteRoot = Join-Path $PSScriptRoot 'site'
 $script:EchoOrigin = 'https://joedhiggins.github.io'
+$script:SiteRootFull = ''
+$ContentTypes = @{
+  '.html' = 'text/html; charset=utf-8'
+  '.js'   = 'text/javascript; charset=utf-8'
+  '.mjs'  = 'text/javascript; charset=utf-8'
+  '.css'  = 'text/css; charset=utf-8'
+  '.json' = 'application/json; charset=utf-8'
+  '.svg'  = 'image/svg+xml'
+  '.png'  = 'image/png'
+  '.ico'  = 'image/x-icon'
+  '.woff2' = 'font/woff2'
+  '.txt'  = 'text/plain; charset=utf-8'
+  '.map'  = 'application/json; charset=utf-8'
+}
 
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -75,12 +90,58 @@ function Test-OriginAllowed {
   return $false
 }
 
-function Test-LedgerlinePath {
-  param([string]$Path)
-  if ($Path.Contains('..')) { return $false }
-  if ($Path.IndexOf([char]92) -ge 0) { return $false }
-  if ($Path -eq '/ledgerline') { return $true }
-  return $Path.StartsWith('/ledgerline/')
+function Initialize-SiteRoot {
+  if (-not (Test-Path -LiteralPath $SiteRoot)) {
+    New-Item -ItemType Directory -Path $SiteRoot -Force | Out-Null
+  }
+  $script:SiteRootFull = [IO.Path]::GetFullPath($SiteRoot)
+  $index = Join-Path $script:SiteRootFull 'index.html'
+  Write-Host ("Site folder: {0}" -f $script:SiteRootFull)
+  if (Test-Path -LiteralPath $index) {
+    Write-Host 'index.html: found'
+  } else {
+    Write-Host 'index.html: missing'
+  }
+  Write-Host 'Open the test page on GitHub Pages in your browser, press Ctrl+S, choose "Webpage, HTML only", save it as index.html in this folder.'
+}
+
+function Test-UnderSiteRoot {
+  param([string]$FullPath)
+  $sep = [string][IO.Path]::DirectorySeparatorChar
+  $root = $script:SiteRootFull
+  if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+  if ($FullPath.Equals($script:SiteRootFull, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  return $FullPath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Resolve-SiteFile {
+  param([string]$UrlPath)
+  if ([string]::IsNullOrEmpty($UrlPath) -or -not $UrlPath.StartsWith('/')) { return $null }
+  $trimmed = $UrlPath.Trim('/')
+  $relative = 'index.html'
+  if ($trimmed -ne '') {
+    $parts = $trimmed.Split('/')
+    foreach ($part in $parts) {
+      if ($part -eq '' -or $part -eq '.' -or $part -eq '..') { return $null }
+      if ($part.IndexOf(':') -ge 0 -or $part.IndexOf([char]92) -ge 0) { return $null }
+    }
+    $relative = $trimmed.Replace('/', [string][IO.Path]::DirectorySeparatorChar)
+  }
+  try {
+    $full = [IO.Path]::GetFullPath(([IO.Path]::Combine($script:SiteRootFull, $relative)))
+  } catch {
+    return $null
+  }
+  if (-not (Test-UnderSiteRoot $full)) { return $null }
+  if ([IO.Directory]::Exists($full)) {
+    try {
+      $full = [IO.Path]::GetFullPath(([IO.Path]::Combine($full, 'index.html')))
+    } catch {
+      return $null
+    }
+    if (-not (Test-UnderSiteRoot $full)) { return $null }
+  }
+  return $full
 }
 
 function Send-ProxyResponse {
@@ -111,104 +172,67 @@ function Send-ProxyResponse {
   $Response.Close()
 }
 
-function Send-Redirect {
-  param([System.Net.HttpListenerResponse]$Response)
-  $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
-  $Response.Headers['Cache-Control'] = 'no-store'
-  $Response.Headers['Location'] = $TestPagePath
-  $Response.StatusCode = 302
-  $Response.ContentLength64 = 0
-  $Response.OutputStream.Close()
-  $Response.Close()
-}
-
-function Send-SiteBytes {
+function Send-PlainText {
   param(
     [System.Net.HttpListenerResponse]$Response,
     [int]$Status,
-    [byte[]]$Bytes,
-    [string]$ContentType,
+    [string]$Text,
     [switch]$Head
   )
   $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
-  $Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
-  $Response.Headers['Vary'] = 'Origin'
   $Response.Headers['Cache-Control'] = 'no-store'
-  if (-not [string]::IsNullOrEmpty($ContentType)) {
-    $Response.ContentType = $ContentType
-  }
+  $Response.ContentType = 'text/plain; charset=utf-8'
   $Response.StatusCode = $Status
-  if ($Head -or -not $Bytes -or $Bytes.Length -eq 0) {
+  if ($Head) {
     $Response.ContentLength64 = 0
   } else {
-    $Response.ContentLength64 = $Bytes.Length
-    $Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
+    $Response.ContentLength64 = $bytes.Length
+    if ($bytes.Length -gt 0) {
+      $Response.OutputStream.Write($bytes, 0, $bytes.Length)
+    }
   }
   $Response.OutputStream.Close()
   $Response.Close()
 }
 
-function Receive-SiteBytes {
+function Send-LocalFile {
   param(
-    [string]$Method,
-    [string]$RelativeUrl
+    [System.Net.HttpListenerResponse]$Response,
+    [string]$UrlPath,
+    [string]$Method
   )
-  # HttpWebRequest keeps the body as bytes. Invoke-WebRequest would decode it as text.
-  $uri = $PagesOrigin + $RelativeUrl
-  $req = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($uri)
-  $req.Method = $Method
-  $req.AllowAutoRedirect = $true
-  $req.MaximumAutomaticRedirections = 5
-  $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
-  $req.Timeout = 60000
-  $req.ReadWriteTimeout = 60000
-  $req.UserAgent = 'ledgerline-proxy-test'
-  $req.Accept = '*/*'
-  try {
-    $req.CachePolicy = New-Object System.Net.Cache.RequestCachePolicy ([System.Net.Cache.RequestCacheLevel]::BypassCache)
-  } catch {
-    # A locked-down policy can reject this. The request still goes out.
+  $full = Resolve-SiteFile $UrlPath
+  if (-not $full -or -not [IO.File]::Exists($full)) {
+    $text = "Not found: {0}`r`nExpected folder: {1}" -f $UrlPath, $script:SiteRootFull
+    if ($Method -eq 'HEAD') {
+      Send-PlainText -Response $Response -Status 404 -Text $text -Head
+    } else {
+      Send-PlainText -Response $Response -Status 404 -Text $text
+    }
+    return 404
   }
-  $resp = $null
-  try {
-    $resp = $req.GetResponse()
-  } catch [System.Net.WebException] {
-    $failure = $_
-    $resp = $failure.Exception.Response
-    if (-not $resp) {
-      $message = ConvertTo-ErrorJson $failure.Exception.Message
-      return @{
-        Status = 502
-        ContentType = 'application/json; charset=utf-8'
-        Bytes = [Text.Encoding]::UTF8.GetBytes($message)
-      }
+  $ext = [IO.Path]::GetExtension($full).ToLowerInvariant()
+  $type = [string]$ContentTypes[$ext]
+  if ([string]::IsNullOrEmpty($type)) { $type = 'application/octet-stream' }
+  $info = New-Object System.IO.FileInfo $full
+  $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
+  $Response.Headers['Vary'] = 'Origin'
+  $Response.Headers['Cache-Control'] = 'no-store'
+  $Response.ContentType = $type
+  $Response.StatusCode = 200
+  if ($Method -eq 'HEAD') {
+    $Response.ContentLength64 = $info.Length
+  } else {
+    $bytes = [IO.File]::ReadAllBytes($full)
+    $Response.ContentLength64 = $bytes.Length
+    if ($bytes.Length -gt 0) {
+      $Response.OutputStream.Write($bytes, 0, $bytes.Length)
     }
   }
-  try {
-    $status = 502
-    try { $status = [int]$resp.StatusCode } catch { $status = 502 }
-    $type = [string]$resp.ContentType
-    if ([string]::IsNullOrEmpty($type)) { $type = 'application/octet-stream' }
-    $bytes = New-Object byte[] 0
-    if ($Method -ne 'HEAD') {
-      $stream = $resp.GetResponseStream()
-      if ($stream) {
-        $ms = New-Object System.IO.MemoryStream
-        $buffer = New-Object byte[] 8192
-        while ($true) {
-          $read = $stream.Read($buffer, 0, $buffer.Length)
-          if ($read -le 0) { break }
-          $ms.Write($buffer, 0, $read)
-          if ($ms.Length -gt 20000000) { throw 'Upstream response is too large.' }
-        }
-        $bytes = $ms.ToArray()
-        $stream.Close()
-      }
-    }
-    return @{ Status = $status; ContentType = $type; Bytes = $bytes }
-  } finally {
-    if ($resp) { $resp.Close() }
-  }
+  $Response.OutputStream.Close()
+  $Response.Close()
+  return 200
 }
 
 function Read-RequestText {
@@ -321,35 +345,6 @@ function Handle-ProxyContext {
       $script:EchoOrigin = $origin.Trim()
     }
 
-    if ($path -eq '/') {
-      if ($method -eq 'GET' -or $method -eq 'HEAD') {
-        $statusLabel = '-> 302'
-        Send-Redirect -Response $Context.Response
-        return
-      }
-      $statusLabel = '-> 404'
-      Send-ProxyResponse -Response $Context.Response -Status 404 -Text (ConvertTo-ErrorJson 'Path is not allowed.')
-      return
-    }
-
-    if (Test-LedgerlinePath $path) {
-      if ($method -ne 'GET' -and $method -ne 'HEAD') {
-        $statusLabel = '-> 405'
-        Send-ProxyResponse -Response $Context.Response -Status 405 -Text (ConvertTo-ErrorJson 'Method is not allowed.')
-        return
-      }
-      $relative = $path
-      if ($request.Url.Query) { $relative = $path + $request.Url.Query }
-      $fetched = Receive-SiteBytes -Method $method -RelativeUrl $relative
-      $statusLabel = '-> upstream ' + $fetched.Status
-      if ($method -eq 'HEAD') {
-        Send-SiteBytes -Response $Context.Response -Status $fetched.Status -Bytes $fetched.Bytes -ContentType $fetched.ContentType -Head
-      } else {
-        Send-SiteBytes -Response $Context.Response -Status $fetched.Status -Bytes $fetched.Bytes -ContentType $fetched.ContentType
-      }
-      return
-    }
-
     $pathAllowed = $false
     foreach ($candidate in $AllowedPaths) {
       if ([string]::Equals($path, $candidate, [StringComparison]::Ordinal)) {
@@ -357,8 +352,13 @@ function Handle-ProxyContext {
       }
     }
     if (-not $pathAllowed) {
-      $statusLabel = '-> 404'
-      Send-ProxyResponse -Response $Context.Response -Status 404 -Text (ConvertTo-ErrorJson 'Path is not allowed.')
+      if ($method -ne 'GET' -and $method -ne 'HEAD') {
+        $statusLabel = '-> 405'
+        Send-ProxyResponse -Response $Context.Response -Status 405 -Text (ConvertTo-ErrorJson 'Method is not allowed.')
+        return
+      }
+      $code = Send-LocalFile -Response $Context.Response -UrlPath $path -Method $method
+      $statusLabel = '-> ' + $code
       return
     }
 
@@ -433,6 +433,8 @@ if ($secureKey.Length -gt 0) {
   Write-Host 'No key entered. Calls without an Authorization header are forwarded without one.'
 }
 
+Initialize-SiteRoot
+
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($ListenPrefix)
 
@@ -447,8 +449,7 @@ try {
 
 Write-Host ("Listening on {0}" -f $ListenPrefix)
 Write-Host ("Forwarding {0} to {1}" -f ($AllowedPaths -join ', '), $Upstream)
-Write-Host ("Serving GET and HEAD under /ledgerline/ from {0}" -f $PagesOrigin)
-Write-Host ("Open http://localhost:8080/ to load {0}" -f $TestPagePath)
+Write-Host 'Open http://localhost:8080/ after index.html is in the site folder.'
 Write-Host ("Browser Origin must be absent or one of: {0}" -f ($AllowedOrigins -join ', '))
 Write-Host 'Press Ctrl+C to stop.'
 
