@@ -6,7 +6,7 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://127.0.0.1:* http://localhost:* https://api.genai.mil"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:* http://localhost:* https://api.genai.mil"
     />
     <title>Proxy test</title>
     <style>
@@ -64,6 +64,11 @@
         opacity: 0.6;
         cursor: wait;
       }
+      button.same-origin {
+        background: #143d1f;
+        color: #fff;
+        font-weight: 700;
+      }
       pre {
         white-space: pre-wrap;
         word-break: break-word;
@@ -85,6 +90,7 @@
   </head>
   <body>
     <h1>Proxy test</h1>
+    <p id="local-note" class="note" hidden>Served by the local script: same-origin test.</p>
     <p class="note">
       Throwaway page. It can call the local proxy or the GenAI.mil API. Results stay on this screen.
     </p>
@@ -99,6 +105,7 @@
         <button type="button" id="use-localhost">Use localhost</button>
         <button type="button" id="use-loopback">Use 127.0.0.1</button>
         <button type="button" id="use-direct">Use GenAI.mil direct</button>
+        <button type="button" id="use-same" hidden>Use this server (same origin)</button>
       </div>
       <p class="note">
         Use GenAI.mil direct tests whether the API accepts browser calls from this site (CORS); the API key field must be filled in for direct mode.
@@ -130,8 +137,8 @@
 
     <h2>Proxy script</h2>
     <p class="note">
+      Run the script, then open http://localhost:8080/ in Chrome, click Use this server, List models, Say hello.
       If the browser will not download a .ps1 file, download the .txt copy and rename it to ledgerline-proxy-test.ps1.
-      Then run:
     </p>
     <pre>powershell -ExecutionPolicy Bypass -File .\ledgerline-proxy-test.ps1</pre>
     <p>
@@ -375,6 +382,19 @@
         });
         document.getElementById("use-direct").addEventListener("click", function () {
           baseEl.value = "https://api.genai.mil/v1";
+        });
+        var sameBtn = document.getElementById("use-same");
+        function isLocalPage() {
+          var origin = location.origin;
+          return origin.indexOf("http://localhost:") === 0 || origin === "http://localhost" || origin.indexOf("http://127.0.0.1:") === 0 || origin === "http://127.0.0.1";
+        }
+        if (isLocalPage()) {
+          document.getElementById("local-note").hidden = false;
+          sameBtn.hidden = false;
+          sameBtn.className = "same-origin";
+        }
+        sameBtn.addEventListener("click", function () {
+          baseEl.value = location.origin + "/v1";
         });
         document.addEventListener("securitypolicyviolation", function (event) {
           var note = [

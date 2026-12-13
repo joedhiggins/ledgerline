@@ -7,6 +7,9 @@
 
     powershell -ExecutionPolicy Bypass -File .\ledgerline-proxy-test.ps1
 
+  Open http://localhost:8080/ in Chrome. That redirects to the test page served
+  by this script, so the page and /v1 share an origin.
+
   Listens on http://localhost:8080/ so a non-admin account can bind it.
   http://127.0.0.1:8080/ is a different prefix. Uncomment it only after an
   administrator reserves it:
@@ -25,8 +28,15 @@ $ListenPrefix = 'http://localhost:8080/'
 # $ListenPrefix = 'http://127.0.0.1:8080/'
 
 $Upstream = 'https://api.genai.mil'
-$AllowedOrigin = 'https://joedhiggins.github.io'
+$PagesOrigin = 'https://joedhiggins.github.io'
+$AllowedOrigins = @(
+  'https://joedhiggins.github.io',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080'
+)
 $AllowedPaths = @('/v1/models', '/v1/chat/completions')
+$TestPagePath = '/ledgerline/preview/pr-14/proxy-test/index.html'
+$script:EchoOrigin = 'https://joedhiggins.github.io'
 
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -55,6 +65,24 @@ function ConvertTo-ErrorJson {
   return ($payload | ConvertTo-Json -Compress)
 }
 
+function Test-OriginAllowed {
+  param([string]$Origin)
+  if ([string]::IsNullOrWhiteSpace($Origin)) { return $true }
+  $value = $Origin.Trim()
+  foreach ($allowed in $AllowedOrigins) {
+    if ([string]::Equals($value, $allowed, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $false
+}
+
+function Test-LedgerlinePath {
+  param([string]$Path)
+  if ($Path.Contains('..')) { return $false }
+  if ($Path.IndexOf([char]92) -ge 0) { return $false }
+  if ($Path -eq '/ledgerline') { return $true }
+  return $Path.StartsWith('/ledgerline/')
+}
+
 function Send-ProxyResponse {
   param(
     [System.Net.HttpListenerResponse]$Response,
@@ -63,7 +91,7 @@ function Send-ProxyResponse {
     [switch]$Preflight
   )
   # Every response needs the origin header, or the browser hides status and body.
-  $Response.Headers['Access-Control-Allow-Origin'] = $AllowedOrigin
+  $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
   $Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
   $Response.Headers['Vary'] = 'Origin'
   if ($Preflight) {
@@ -81,6 +109,106 @@ function Send-ProxyResponse {
   }
   $Response.OutputStream.Close()
   $Response.Close()
+}
+
+function Send-Redirect {
+  param([System.Net.HttpListenerResponse]$Response)
+  $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
+  $Response.Headers['Cache-Control'] = 'no-store'
+  $Response.Headers['Location'] = $TestPagePath
+  $Response.StatusCode = 302
+  $Response.ContentLength64 = 0
+  $Response.OutputStream.Close()
+  $Response.Close()
+}
+
+function Send-SiteBytes {
+  param(
+    [System.Net.HttpListenerResponse]$Response,
+    [int]$Status,
+    [byte[]]$Bytes,
+    [string]$ContentType,
+    [switch]$Head
+  )
+  $Response.Headers['Access-Control-Allow-Origin'] = $script:EchoOrigin
+  $Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
+  $Response.Headers['Vary'] = 'Origin'
+  $Response.Headers['Cache-Control'] = 'no-store'
+  if (-not [string]::IsNullOrEmpty($ContentType)) {
+    $Response.ContentType = $ContentType
+  }
+  $Response.StatusCode = $Status
+  if ($Head -or -not $Bytes -or $Bytes.Length -eq 0) {
+    $Response.ContentLength64 = 0
+  } else {
+    $Response.ContentLength64 = $Bytes.Length
+    $Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
+  }
+  $Response.OutputStream.Close()
+  $Response.Close()
+}
+
+function Receive-SiteBytes {
+  param(
+    [string]$Method,
+    [string]$RelativeUrl
+  )
+  # HttpWebRequest keeps the body as bytes. Invoke-WebRequest would decode it as text.
+  $uri = $PagesOrigin + $RelativeUrl
+  $req = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($uri)
+  $req.Method = $Method
+  $req.AllowAutoRedirect = $true
+  $req.MaximumAutomaticRedirections = 5
+  $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+  $req.Timeout = 60000
+  $req.ReadWriteTimeout = 60000
+  $req.UserAgent = 'ledgerline-proxy-test'
+  $req.Accept = '*/*'
+  try {
+    $req.CachePolicy = New-Object System.Net.Cache.RequestCachePolicy ([System.Net.Cache.RequestCacheLevel]::BypassCache)
+  } catch {
+    # A locked-down policy can reject this. The request still goes out.
+  }
+  $resp = $null
+  try {
+    $resp = $req.GetResponse()
+  } catch [System.Net.WebException] {
+    $failure = $_
+    $resp = $failure.Exception.Response
+    if (-not $resp) {
+      $message = ConvertTo-ErrorJson $failure.Exception.Message
+      return @{
+        Status = 502
+        ContentType = 'application/json; charset=utf-8'
+        Bytes = [Text.Encoding]::UTF8.GetBytes($message)
+      }
+    }
+  }
+  try {
+    $status = 502
+    try { $status = [int]$resp.StatusCode } catch { $status = 502 }
+    $type = [string]$resp.ContentType
+    if ([string]::IsNullOrEmpty($type)) { $type = 'application/octet-stream' }
+    $bytes = New-Object byte[] 0
+    if ($Method -ne 'HEAD') {
+      $stream = $resp.GetResponseStream()
+      if ($stream) {
+        $ms = New-Object System.IO.MemoryStream
+        $buffer = New-Object byte[] 8192
+        while ($true) {
+          $read = $stream.Read($buffer, 0, $buffer.Length)
+          if ($read -le 0) { break }
+          $ms.Write($buffer, 0, $read)
+          if ($ms.Length -gt 20000000) { throw 'Upstream response is too large.' }
+        }
+        $bytes = $ms.ToArray()
+        $stream.Close()
+      }
+    }
+    return @{ Status = $status; ContentType = $type; Bytes = $bytes }
+  } finally {
+    if ($resp) { $resp.Close() }
+  }
 }
 
 function Read-RequestText {
@@ -182,9 +310,43 @@ function Handle-ProxyContext {
   Write-Host -NoNewline ("{0} {1} {2} Origin={3}" -f $when, $method, $path, $shownOrigin)
   $statusLabel = '-> handler-error'
   try {
-    if ($origin -and -not [string]::Equals($origin.Trim(), $AllowedOrigin, [StringComparison]::OrdinalIgnoreCase)) {
+    if (-not (Test-OriginAllowed $origin)) {
       $statusLabel = '-> 403'
       Send-ProxyResponse -Response $Context.Response -Status 403 -Text (ConvertTo-ErrorJson 'Origin is not allowed.')
+      return
+    }
+    if ([string]::IsNullOrWhiteSpace($origin)) {
+      $script:EchoOrigin = 'https://joedhiggins.github.io'
+    } else {
+      $script:EchoOrigin = $origin.Trim()
+    }
+
+    if ($path -eq '/') {
+      if ($method -eq 'GET' -or $method -eq 'HEAD') {
+        $statusLabel = '-> 302'
+        Send-Redirect -Response $Context.Response
+        return
+      }
+      $statusLabel = '-> 404'
+      Send-ProxyResponse -Response $Context.Response -Status 404 -Text (ConvertTo-ErrorJson 'Path is not allowed.')
+      return
+    }
+
+    if (Test-LedgerlinePath $path) {
+      if ($method -ne 'GET' -and $method -ne 'HEAD') {
+        $statusLabel = '-> 405'
+        Send-ProxyResponse -Response $Context.Response -Status 405 -Text (ConvertTo-ErrorJson 'Method is not allowed.')
+        return
+      }
+      $relative = $path
+      if ($request.Url.Query) { $relative = $path + $request.Url.Query }
+      $fetched = Receive-SiteBytes -Method $method -RelativeUrl $relative
+      $statusLabel = '-> upstream ' + $fetched.Status
+      if ($method -eq 'HEAD') {
+        Send-SiteBytes -Response $Context.Response -Status $fetched.Status -Bytes $fetched.Bytes -ContentType $fetched.ContentType -Head
+      } else {
+        Send-SiteBytes -Response $Context.Response -Status $fetched.Status -Bytes $fetched.Bytes -ContentType $fetched.ContentType
+      }
       return
     }
 
@@ -285,7 +447,9 @@ try {
 
 Write-Host ("Listening on {0}" -f $ListenPrefix)
 Write-Host ("Forwarding {0} to {1}" -f ($AllowedPaths -join ', '), $Upstream)
-Write-Host ("Browser Origin must be absent or {0}" -f $AllowedOrigin)
+Write-Host ("Serving GET and HEAD under /ledgerline/ from {0}" -f $PagesOrigin)
+Write-Host ("Open http://localhost:8080/ to load {0}" -f $TestPagePath)
+Write-Host ("Browser Origin must be absent or one of: {0}" -f ($AllowedOrigins -join ', '))
 Write-Host 'Press Ctrl+C to stop.'
 
 try {
