@@ -1,6 +1,6 @@
 # Ledgerline agent guide
 
-Ledgerline is a browser-only planning board. It has no backend and no analytics. The page's Content-Security-Policy blocks network connections. A local agent may read and write plan files on the same machine. It must not upload a plan, call a hosted model with the file, or copy it to another computer.
+Ledgerline is a browser-only planning board. It has no hosted backend and no analytics. The public page's Content-Security-Policy blocks network connections. The offline server can forward the optional planning assistant to a model API; the key stays in that process and is never stored in a plan file. A local agent may read and write plan files on the same machine. It must not upload a plan, call a hosted model with the file, or copy it to another computer.
 
 Real program, contract, and person data stays on local machines and local agents. Do not invent a plan that uses a real program name or a customer's acronym. The sample in the app is fictional. Neutral names such as Ridgeback range support or Harrow sensor eval are fine.
 

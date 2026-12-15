@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans } from '../logic/compare';
+import { draftConfirmReasons } from '../logic/ai/confirm';
 import { draftIsStale, draftReviewRows, SMALL_DRAFT_MAX_CHANGES } from '../logic/draft';
 import { warningText } from '../logic/messages';
 import { useStore } from '../store';
@@ -14,6 +16,10 @@ export function DraftReview() {
     return applied;
   }, [committed, draft, store.program]);
   const ref = useRef<HTMLDialogElement>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    setConfirmed(false);
+  }, [draft?.id, draft?.updatedAt]);
   useEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
@@ -23,6 +29,7 @@ export function DraftReview() {
   const stale = draftIsStale(draft, committed);
   const rows = draftReviewRows(draft);
   const conflicts = comparison?.warnings ?? [];
+  const blocked = draftApplyBlocked(draft, confirmed);
 
   return (
     <dialog
@@ -55,8 +62,8 @@ export function DraftReview() {
                 <button
                   type="button"
                   data-testid="accept-change"
-                  disabled={stale}
-                  onClick={() => store.acceptDraftEdit(draft.id, row.ids)}
+                  disabled={stale || (blocked && draftConfirmReasons({ ...draft, edits: draft.edits.filter((edit) => row.ids.includes(edit.id)) }).length > 0)}
+                  onClick={() => store.acceptDraftEdit(draft.id, row.ids, { confirmed: true })}
                 >
                   Accept
                 </button>
@@ -81,11 +88,12 @@ export function DraftReview() {
       <p className="muted">
         {(comparison?.scheduleShifts.tasks.length ?? 0)} schedule shifts · {(comparison?.loadChanges.length ?? 0)} load changes · {(comparison?.ceilings.length ?? 0)} hour-ceiling changes
       </p>
+      <DraftConfirmControl draft={draft} confirmed={confirmed} onConfirmed={setConfirmed} />
       <div className="dialog-actions">
         <button type="button" onClick={store.closeReview}>Close</button>
         <button type="button" data-testid="review-open-compare" onClick={() => store.openDraftCompare(draft.id)}>Open full compare</button>
-        <button type="button" onClick={() => store.discardDraft(draft.id)}>Discard</button>
-        <button type="button" className="primary" onClick={store.applyActiveDraft}>Apply</button>
+        <button type="button" data-testid="discard-draft-review" onClick={() => store.discardDraft(draft.id)}>Discard</button>
+        <button type="button" className="primary" data-testid="apply-draft-review" disabled={blocked} onClick={() => store.applyActiveDraft({ confirmed: true })}>Apply</button>
       </div>
     </dialog>
   );

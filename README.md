@@ -13,7 +13,7 @@ The page does not talk to a server.
 - The plan is stored in `localStorage` under `ledgerline.program.v1`.
 - Export downloads a JSON file, or a CSV of the people load, onto your computer.
 - **Clear local data** removes that `localStorage` entry. Files you already downloaded are left alone.
-- The production build sets a Content-Security-Policy that blocks network connections (`connect-src 'none'`, `default-src 'none'`). Scripts and styles come only from the page itself. The dev server uses a looser policy so Vite can reload; `npm run build` is the strict one.
+- The production build sets a Content-Security-Policy that blocks network connections (`connect-src 'none'`, `default-src 'none'`). Scripts and styles come only from the page itself. The dev server uses a looser policy so Vite can reload; `npm run build` is the strict one. The offline build, served by `ledgerline-serve.ps1`, allows `connect-src 'self'` so the planning assistant can call that same server. It does not allow any other host.
 
 Do not put real contract data in it. The app will store whatever JSON you give it, on that browser, until you clear it.
 
@@ -61,7 +61,9 @@ Copy `ledgerline-offline.zip` to the other computer and unzip it. Leave the `app
 powershell -NoProfile -ExecutionPolicy Bypass -File .\ledgerline-serve.ps1
 ```
 
-Open http://localhost:8787/ . The server accepts GET on that address only. It does not need an administrator account or a URL reservation. Close the PowerShell window to stop it.
+Open http://localhost:8787/ . Static files accept GET and HEAD on that address only. The server does not need an administrator account or a URL reservation. Close the PowerShell window to stop it.
+
+The planning assistant is hidden until you open it. It proposes a draft; applying still takes a click in the review. On this served copy, `GET /api/models` and `POST /api/chat` stay on localhost and the script adds the model API key. Set `GENAI_API_KEY` before you start the script, or enter the key when prompted. The key stays in that PowerShell process. It is not written to disk, not shown in the browser, and not logged. With no key, the assistant says it is not configured and the board still works. The public site has no proxy. Its assistant panel explains that, and Mock mode runs a scripted tool loop so a draft can be reviewed there.
 
 `ledgerline-serve.txt` is the same script with a `.txt` name, for a browser that will not download a `.ps1` file. Save it as `ledgerline-serve.ps1`. Do not leave the name as `ledgerline-serve.ps1.txt`.
 

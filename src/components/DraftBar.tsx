@@ -34,7 +34,7 @@ export function DraftBar() {
           <span className="muted">{store.draftStale ? 'Committed plan changed since this draft started.' : 'Committed plan is unchanged.'}</span>
           <button type="button" data-testid="review-draft" onClick={() => store.reviewDraft(active.id)}>Review</button>
           <button type="button" data-testid="compare-draft" onClick={() => store.openDraftCompare(active.id)}>Compare</button>
-          <button type="button" className="primary" data-testid="apply-draft" onClick={store.applyActiveDraft}>Apply</button>
+          <button type="button" className="primary" data-testid="apply-draft" onClick={() => store.applyActiveDraft()}>Apply</button>
           <button type="button" data-testid="discard-draft" onClick={() => store.discardDraft(active.id)}>Discard</button>
         </>
       ) : (

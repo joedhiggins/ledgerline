@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AiPanel } from './components/AiPanel';
 import { CompareDialog } from './components/CompareDialog';
 import { DiagnosticsPanel } from './components/Diagnostics';
 import { DraftBar } from './components/DraftBar';
@@ -11,6 +12,7 @@ import { Inspector } from './components/Inspector';
 import { FundsView } from './components/FundsView';
 import { PeopleBoard } from './components/PeopleBoard';
 import { PlanEditor } from './components/PlanEditor';
+import { buildInfo } from './build-info';
 import { peopleLoadCsv } from './logic/csv';
 import { logDiagnostic, statusLevel } from './diagnostics';
 import { downloadText, readJsonFile } from './logic/download';
@@ -61,6 +63,7 @@ function Shell() {
   const store = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   useEffect(() => {
     if (store.program) document.title = `${store.program.name} — Ledgerline`;
@@ -162,7 +165,7 @@ function Shell() {
   }
 
   return (
-    <div className="app">
+    <div className={aiOpen ? 'app ai-open' : 'app'}>
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar">
         <div className="brand">
@@ -179,6 +182,7 @@ function Shell() {
           <button type="button" data-testid="export-csv" onClick={exportCsv} disabled={!store.program}>Export people CSV</button>
           <button type="button" onClick={store.undo} disabled={!store.canUndo} title="Undo (Ctrl+Z)">Undo</button>
           <button type="button" onClick={store.redo} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAiOpen((open) => !open)}>Assistant</button>
           <button type="button" className="danger" data-testid="clear-data" onClick={() => store.openDialog({ type: 'confirm-clear' })}>Clear local data</button>
         </div>
       </header>
@@ -190,7 +194,11 @@ function Shell() {
             <><strong>This browser only.</strong> Plans are not uploaded.</>
           )}
         </span>
-        <span>Network connections are blocked. Data stays in local storage until you clear it.</span>
+        <span>
+          {buildInfo.offline
+            ? 'This copy is served on this computer. The assistant, when you open it, uses this server.'
+            : 'Network connections are blocked. Data stays in local storage until you clear it.'}
+        </span>
       </div>
       {store.program && <DraftBar />}
       {store.program ? (
@@ -234,6 +242,7 @@ function Shell() {
       />
       {dragging && <div className="drop-mask">Drop a Ledgerline JSON file</div>}
       {store.status && <div className="status" role="status">{store.status}</div>}
+      {aiOpen && <AiPanel onClose={() => setAiOpen(false)} />}
       <DiagnosticsPanel />
       <DraftReview />
       <CompareDialog />

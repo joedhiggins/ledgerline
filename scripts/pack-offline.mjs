@@ -27,7 +27,14 @@ export function powershell51Problems(source) {
   if (!source.includes('text/css')) problems.push('missing CSS MIME type');
   if (!source.includes("method -ne 'GET'") && !source.includes('$method -ne \'GET\'')) problems.push('missing GET-only check');
   if (/urlacl|netsh/i.test(source)) problems.push('URL reservation');
-  if (/Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|\bcurl\b/i.test(source)) problems.push('outbound request');
+  if (/Net\.WebClient|\bcurl\b|Invoke-RestMethod/i.test(source)) problems.push('unexpected web client');
+  if (/Invoke-WebRequest/i.test(source) && !source.includes('https://api.genai.mil/v1')) {
+    problems.push('outbound request is not the model API');
+  }
+  if (/Set-Content[\s\S]{0,120}ApiKey|Out-File[\s\S]{0,120}ApiKey|Add-Content[\s\S]{0,120}ApiKey/.test(source)) {
+    problems.push('API key written to disk');
+  }
+  if (/Write-Host[^\r\n]*\$ApiKey|Write-Output[^\r\n]*\$ApiKey/.test(source)) problems.push('API key logged');
   if (!source.includes("$segment -eq '..'")) problems.push('missing parent-segment rejection');
   if (/[^\n\r\t\x20-\x7E]/.test(source)) problems.push('non-ASCII text');
   return problems;
@@ -61,6 +68,7 @@ export function renderDownloadPage() {
       <li>Open PowerShell in that folder.</li>
       <li>Run <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\\ledgerline-serve.ps1</code></li>
       <li>Open <a href="http://localhost:8787/">http://localhost:8787/</a>. Close the PowerShell window to stop the server.</li>
+      <li>The planning assistant is off until you open it. If a model API key is in the environment, or you enter one when asked, the same server forwards assistant requests. The key stays in that PowerShell process. With no key, the assistant says it is not configured. Mock mode on the public preview does not need a key.</li>
     </ol>
     <h2>Check</h2>
     <ul>

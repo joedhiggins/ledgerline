@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { draftConfirmReasons } from './logic/ai/confirm';
 import { logDiagnostic } from './diagnostics';
 import {
   acceptDraftChanges,
@@ -112,15 +113,17 @@ interface StoreValue {
   discardDraft: (id: string) => void;
   reviewDraft: (id: string) => void;
   closeReview: () => void;
-  applyActiveDraft: () => void;
-  confirmApplyDraft: () => void;
-  acceptDraftEdit: (draftId: string, editIds: string[]) => void;
+  applyActiveDraft: (options?: { confirmed?: boolean }) => void;
+  confirmApplyDraft: (options?: { confirmed?: boolean }) => void;
+  acceptDraftEdit: (draftId: string, editIds: string[], options?: { confirmed?: boolean }) => void;
   rejectDraftEdit: (draftId: string, editIds: string[]) => void;
   openDraftCompare: (id: string) => void;
   compareWithProgram: (program: Program, label: string) => void;
   closeCompare: () => void;
   /** Replace a draft's edits with a validated change set. For a programmatic caller. */
   setDraftEdits: (draftId: string, edits: DraftEdit[]) => void;
+  /** Store an assistant draft. Does not change the committed plan. */
+  saveAiDraft: (draft: PlanDraft) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -494,10 +497,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setReviewDraftId(id);
       },
       closeReview: () => setReviewDraftId(null),
-      applyActiveDraft: () => {
+      applyActiveDraft: (options) => {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === current.activeDraftId);
         if (!current || !draft) return;
+        if (draftConfirmReasons(draft).length > 0 && !options?.confirmed) {
+          if (draftReviewTier(draft) === 'large') {
+            const applied = materializeDraft(draft);
+            if (applied.ok) {
+              setReviewDraftId(null);
+              setCompareView({
+                title: `Compare committed plan with ${draft.name}`,
+                leftLabel: 'Committed plan',
+                rightLabel: draft.name,
+                left: stripPlanEnvelope(current),
+                right: applied.program,
+                draftId: draft.id,
+                pendingApply: false,
+                note: 'Confirm the removal or the large date slide before applying.',
+              });
+            }
+          } else {
+            setCompareView(null);
+            setReviewDraftId(draft.id);
+          }
+          setStatus('Confirm the removal or the large date slide in the review before applying.');
+          return;
+        }
         const committed = stripPlanEnvelope(current);
         if (draftIsStale(draft, committed)) {
           const replay = applyDraftEdits(committed, draft.edits);
@@ -537,11 +563,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const meaningful = report.moves.length > 0 || report.deliverableMoves.length > 0 || report.warnings.length > 0 || report.funds.length > 0;
         setImpact(meaningful ? report : null);
       },
-      confirmApplyDraft: () => {
+      confirmApplyDraft: (options) => {
         const current = fileRef.current;
         const view = compareView;
         const draft = current?.drafts?.find((item) => item.id === view?.draftId);
         if (!current || !view?.pendingApply || !draft) return;
+        if (draftConfirmReasons(draft).length > 0 && !options?.confirmed) {
+          setStatus('Confirm the removal or the large date slide before applying.');
+          return;
+        }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
         writeFile(planFile(view.right, drafts, null), `Applied ${draft.name} onto the current plan.`);
@@ -550,10 +580,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const report = analyzeImpact(before, view.right, `Applied ${draft.name}`, new Set(), new Map(), true, []);
         setImpact(report.warnings.length > 0 || report.moves.length > 0 ? report : null);
       },
-      acceptDraftEdit: (draftId, editIds) => {
+      acceptDraftEdit: (draftId, editIds, options) => {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!current || !draft) return;
+        const subset = { ...draft, edits: draft.edits.filter((edit) => editIds.includes(edit.id)) };
+        if (draftConfirmReasons(subset).length > 0 && !options?.confirmed) {
+          setStatus('Confirm that change in the review before accepting it.');
+          return;
+        }
         const result = acceptDraftChanges(stripPlanEnvelope(current), draft, editIds);
         if (!result.ok) {
           setDialog({ type: 'message', title: 'Could not accept that change', message: result.errors.join(' ') });
@@ -624,6 +659,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return;
         }
         replaceDraft(draftId, next.draft, 'Updated the draft.');
+      },
+      saveAiDraft: (draft) => {
+        const current = fileRef.current;
+        if (!current) return;
+        const drafts = (current.drafts ?? []).some((item) => item.id === draft.id)
+          ? current.drafts!.map((item) => (item.id === draft.id ? draft : item))
+          : [...(current.drafts ?? []), draft];
+        writeFile(planFile(stripPlanEnvelope(current), drafts, draft.id), null);
       },
     }),
     [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, status, undo, view, writeFile],

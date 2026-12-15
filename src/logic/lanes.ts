@@ -42,3 +42,43 @@ export function lanesHeight(laneCount: number): number {
 export function laneTop(lane: number): number {
   return 4 + lane * LANE_PITCH;
 }
+
+/** A label narrower than this is hidden. The full name stays on the bar's title. */
+export const LANE_LABEL_MIN_PX = 28;
+
+/**
+ * Place a label inside its bar, in the visible part of the bar, stopping before
+ * the next obstacle (a deliverable marker). Coordinates are pixels from the bar's left.
+ * `viewStart` and `viewEnd` are the visible window; omit them when the whole bar is visible.
+ */
+export function laneLabelBox(
+  barWidth: number,
+  obstacles: number[],
+  viewStart = 0,
+  viewEnd = barWidth,
+): { show: boolean; left: number; width: number } {
+  if (!Number.isFinite(barWidth) || barWidth <= 0) return { show: false, left: 0, width: 0 };
+  const inset = 4;
+  const pad = 8;
+  const radius = 10;
+  const start = Math.max(0, Math.min(barWidth, viewStart));
+  const end = Math.max(start, Math.min(barWidth, viewEnd));
+  const regionStart = Math.max(inset, start);
+  const regionEnd = end - pad;
+  if (regionEnd - regionStart < LANE_LABEL_MIN_PX) return { show: false, left: 0, width: 0 };
+  const blocked = obstacles
+    .filter((value) => Number.isFinite(value))
+    .map((value) => [value - radius, value + radius] as const)
+    .filter(([from, to]) => to > regionStart && from < regionEnd)
+    .sort((a, b) => a[0] - b[0]);
+  let cursor = regionStart;
+  for (const [from, to] of blocked) {
+    const gapEnd = Math.min(from, regionEnd);
+    const gap = Math.floor(Math.min(gapEnd - cursor, 180));
+    if (gap >= LANE_LABEL_MIN_PX) return { show: true, left: cursor, width: gap };
+    cursor = Math.max(cursor, to);
+  }
+  const width = Math.floor(Math.min(regionEnd - cursor, 180));
+  if (width < LANE_LABEL_MIN_PX) return { show: false, left: 0, width: 0 };
+  return { show: true, left: cursor, width };
+}

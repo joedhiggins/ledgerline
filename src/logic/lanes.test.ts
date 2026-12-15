@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collapseGantt, collapsePeople } from './collapse';
-import { assignLanes, lanesHeight } from './lanes';
+import { assignLanes, laneLabelBox, lanesHeight } from './lanes';
 
 describe('lane packing', () => {
   it('keeps non-overlapping bars in one lane and stacks overlaps', () => {
@@ -16,6 +16,25 @@ describe('lane packing', () => {
     expect(placed.get('d')?.lane).toBe(0);
     expect(lanesHeight(1)).toBe(34);
     expect(lanesHeight(2)).toBeGreaterThan(34);
+  });
+
+  it('keeps a collapsed label inside the bar and clear of a marker', () => {
+    expect(laneLabelBox(120, [])).toEqual({ show: true, left: 4, width: 108 });
+    expect(laneLabelBox(20, [])).toEqual({ show: false, left: 0, width: 0 });
+    const stopped = laneLabelBox(160, [48]);
+    expect(stopped.show).toBe(true);
+    expect(stopped.left + stopped.width).toBeLessThan(48);
+    const pushed = laneLabelBox(160, [6]);
+    expect(pushed.show).toBe(true);
+    expect(pushed.left).toBeGreaterThan(6);
+    const shifted = laneLabelBox(400, [50, 220], 180, 400);
+    expect(shifted.show).toBe(true);
+    expect(shifted.left).toBeGreaterThanOrEqual(180);
+    expect(shifted.left + shifted.width).toBeLessThanOrEqual(220);
+    expect(laneLabelBox(400, [], 10, 30).show).toBe(false);
+    const afterMarker = laneLabelBox(500, [20], 10, 500);
+    expect(afterMarker.show).toBe(true);
+    expect(afterMarker.left).toBeGreaterThan(20);
   });
 
   it('treats a shared day as an overlap', () => {
