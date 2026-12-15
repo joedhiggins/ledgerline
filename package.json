@@ -10,8 +10,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "tsc --noEmit && vite build --config vite.offline.config.ts && node scripts/pack-offline.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run && node --test scripts/pages.test.mjs skills/ledgerline-plan/validate-plan.test.mjs"
+    "test": "vitest run && node --test scripts/pages.test.mjs scripts/offline.test.mjs skills/ledgerline-plan/validate-plan.test.mjs"
   },
   "dependencies": {
     "react": "19.1.1",

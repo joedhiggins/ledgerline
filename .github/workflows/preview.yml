@@ -42,6 +42,18 @@ jobs:
           npm run build
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" dist/index.html
           grep -F "connect-src 'none'" dist/index.html
+          npm run build:offline
+          rm -rf dist/offline
+          cp -a dist-offline/preview dist/offline
+          node scripts/pack-offline.mjs --check dist/offline
+          if grep -F 'ledgerline-offline' dist/index.html; then
+            echo "Preview app index mentions the offline bundle" >&2
+            exit 1
+          fi
+          if [ -f dist/ledgerline-offline.zip ]; then
+            echo "Offline zip leaked onto the app root" >&2
+            exit 1
+          fi
       - name: Upload preview build
         uses: actions/upload-artifact@v7
         with:
@@ -104,6 +116,13 @@ jobs:
             exit 1
           fi
           grep -F "connect-src 'none'" dist/index.html
+          # Current main may predate the offline build. When it has the script,
+          # stage that commit's downloads at dist/offline. Never copy the pull
+          # request bundle onto the live root.
+          if grep -q '"build:offline"' package.json; then
+            npm run build:offline
+            node scripts/stage-offline-dist.mjs
+          fi
       - name: Record main script
         id: script
         if: env.skip != 'true'
@@ -139,6 +158,13 @@ jobs:
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" "site/preview/pr-${{ github.event.number }}/index.html"
           grep -F "connect-src 'none'" site/index.html
           grep -F "connect-src 'none'" "site/preview/pr-${{ github.event.number }}/index.html"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/index.html"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-offline.zip"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-serve.txt"
+          node repo/scripts/check-offline-placement.mjs \
+            --site site \
+            --main-dist live/dist \
+            --preview-dist preview-dist
       - name: Upload Pages artifact
         id: upload
         if: env.skip != 'true'
@@ -215,6 +241,10 @@ jobs:
           npm run build
           grep -F 'src="/ledgerline/assets/' dist/index.html
           grep -F "connect-src 'none'" dist/index.html
+          if grep -q '"build:offline"' package.json; then
+            npm run build:offline
+            node scripts/stage-offline-dist.mjs
+          fi
       - name: Record main script
         id: script
         if: steps.gate.outputs.closed == 'true'
@@ -245,6 +275,7 @@ jobs:
             exit 1
           fi
           grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
+          node repo/scripts/check-offline-placement.mjs --site site --main-dist live/dist
           printf '%s\n' "$result" >> "$GITHUB_OUTPUT"
           echo "comment=true" >> "$GITHUB_OUTPUT"
       - name: Upload Pages artifact

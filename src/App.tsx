@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { DiagnosticsPanel } from './components/Diagnostics';
 import { Dialogs } from './components/Dialogs';
 import { Gantt } from './components/Gantt';
 import { HoursView } from './components/HoursView';
@@ -8,6 +9,7 @@ import { FundsView } from './components/FundsView';
 import { PeopleBoard } from './components/PeopleBoard';
 import { PlanEditor } from './components/PlanEditor';
 import { peopleLoadCsv } from './logic/csv';
+import { logDiagnostic, statusLevel } from './diagnostics';
 import { downloadText, readJsonFile } from './logic/download';
 import { slugFile } from './logic/format';
 import { overAllocatedPeople } from './logic/load';
@@ -17,11 +19,38 @@ import { plannedHours } from './logic/tree';
 import { validateProgram } from './logic/validate';
 import './styles.css';
 
+class DiagnosticsBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    const message = error instanceof Error ? error.message : 'Unknown render error';
+    logDiagnostic(`Render error: ${message}`, 'error');
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="boot">
+          <p>Ledgerline hit an error while drawing the board. Open diagnostics to copy the details.</p>
+          <DiagnosticsPanel />
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
   return (
-    <StoreProvider>
-      <Shell />
-    </StoreProvider>
+    <DiagnosticsBoundary>
+      <StoreProvider>
+        <Shell />
+      </StoreProvider>
+    </DiagnosticsBoundary>
   );
 }
 
@@ -37,6 +66,7 @@ function Shell() {
 
   useEffect(() => {
     if (!store.status) return;
+    logDiagnostic(store.status, statusLevel(store.status));
     const timer = window.setTimeout(() => store.clearStatus(), 3200);
     return () => window.clearTimeout(timer);
   }, [store.status, store.clearStatus]);
@@ -75,10 +105,12 @@ function Shell() {
       const parsed = validateProgram(await readJsonFile(file));
       store.replaceProgram(parsed, `Loaded ${file.name}. Stored only in this browser.`);
     } catch (error) {
+      const message = error instanceof Error ? `Import failed. ${error.message}` : 'Import failed. The file is not a Ledgerline plan.';
+      logDiagnostic(message, 'error');
       store.openDialog({
         type: 'message',
         title: 'Could not open that file',
-        message: error instanceof Error ? `Import failed. ${error.message}` : 'Import failed. The file is not a Ledgerline plan.',
+        message,
       });
     }
   }
@@ -90,23 +122,36 @@ function Shell() {
 
   function exportJson() {
     if (!store.program) return;
-    downloadText(
-      `ledgerline-${slugFile(store.program.name)}.json`,
-      `${JSON.stringify(store.program, null, 2)}\n`,
-      'application/json',
-    );
+    const filename = `ledgerline-${slugFile(store.program.name)}.json`;
+    try {
+      downloadText(filename, `${JSON.stringify(store.program, null, 2)}\n`, 'application/json');
+      logDiagnostic(`Exported JSON as ${filename}.`, 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      logDiagnostic(`Export JSON failed. ${message}`, 'error');
+    }
   }
 
   function exportCsv() {
     if (!store.program) return;
-    downloadText(
-      `ledgerline-${slugFile(store.program.name)}-people.csv`,
-      peopleLoadCsv(store.program),
-      'text/csv',
-    );
+    const filename = `ledgerline-${slugFile(store.program.name)}-people.csv`;
+    try {
+      downloadText(filename, peopleLoadCsv(store.program), 'text/csv');
+      logDiagnostic(`Exported people CSV as ${filename}.`, 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      logDiagnostic(`Export CSV failed. ${message}`, 'error');
+    }
   }
 
-  if (!store.ready) return <div className="boot">Loading the plan stored in this browser…</div>;
+  if (!store.ready) {
+    return (
+      <div className="boot">
+        Loading the plan stored in this browser…
+        <DiagnosticsPanel />
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -180,6 +225,7 @@ function Shell() {
       />
       {dragging && <div className="drop-mask">Drop a Ledgerline JSON file</div>}
       {store.status && <div className="status" role="status">{store.status}</div>}
+      <DiagnosticsPanel />
       <Dialogs />
     </div>
   );
