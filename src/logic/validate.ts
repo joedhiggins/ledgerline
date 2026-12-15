@@ -1,4 +1,5 @@
 import { isIsoDate } from './dates';
+import { applyDraftEdits, editsFromPlans, parseDraftEdit, stripPlanEnvelope, type PlanDraft } from './draft';
 import { roundHours } from './format';
 import { isTaskCycle } from './cycle';
 import { applyPlanMigrations } from './migrations';
@@ -335,9 +336,53 @@ function normalizePreset(value: unknown, path: string, ids: Set<string>): Projec
   };
 }
 
+function normalizeDrafts(value: unknown): PlanDraft[] {
+  const items = needArray(value, 'drafts');
+  const seen = new Set<string>();
+  return items.map((item, index) => {
+    const path = `drafts[${index}]`;
+    const record = needRecord(item, path);
+    const id = needString(record.id, `${path}.id`);
+    if (seen.has(id)) fail(`Duplicate draft id "${id}".`);
+    seen.add(id);
+    const baseRecord = needRecord(record.base, `${path}.base`);
+    if ('drafts' in baseRecord || 'activeDraftId' in baseRecord) fail(`${path}.base must not contain drafts.`);
+    const base = validateProgram(baseRecord);
+    const edits = needArray(record.edits, `${path}.edits`).map((edit, editIndex) => {
+      const parsed = parseDraftEdit(edit, `${path}.edits[${editIndex}]`);
+      if (!parsed.ok) fail(parsed.error);
+      return parsed.edit;
+    });
+    const applied = applyDraftEdits(base, edits);
+    if (!applied.ok) fail(`${path}.edits could not be applied. ${applied.errors[0]}`);
+    let materialized: Program;
+    try {
+      materialized = validateProgram(stripPlanEnvelope(applied.program));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invalid plan.';
+      fail(`${path}.edits could not be applied. ${message}`);
+    }
+    return {
+      id,
+      name: needString(record.name, `${path}.name`),
+      createdAt: needString(record.createdAt, `${path}.createdAt`),
+      updatedAt: needString(record.updatedAt, `${path}.updatedAt`),
+      base: stripPlanEnvelope(base),
+      edits: editsFromPlans(base, materialized),
+    };
+  });
+}
+
 export function validateProgram(input: unknown): Program {
-  // Issue #9 migration. Later file-format fields belong in src/logic/migrations/.
-  const record = applyPlanMigrations(needRecord(input, 'program'));
+  let record: Record<string, unknown>;
+  try {
+    record = applyPlanMigrations(needRecord(input, 'program'));
+  } catch (error) {
+    fail(error instanceof Error ? error.message : 'Could not migrate the plan.');
+  }
+  if (record.schemaVersion !== SCHEMA_VERSION) {
+    fail('schemaVersion must be 1 or 2.');
+  }
   const ids = new Set<string>();
   const program: Program = {
     schemaVersion: SCHEMA_VERSION,
@@ -414,6 +459,14 @@ export function validateProgram(input: unknown): Program {
   }
 
   assertRuleReferences(program);
+
+  const drafts = record.drafts === undefined ? undefined : normalizeDrafts(record.drafts);
+  const activeDraftId = optionalString(record.activeDraftId, 'activeDraftId');
+  if (activeDraftId && !drafts?.some((draft) => draft.id === activeDraftId)) {
+    fail(`activeDraftId does not match a draft.`);
+  }
+  if (drafts && drafts.length > 0) program.drafts = drafts;
+  if (activeDraftId) program.activeDraftId = activeDraftId;
 
   return program;
 }

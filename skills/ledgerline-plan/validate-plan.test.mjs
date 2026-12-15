@@ -38,6 +38,57 @@ test('a rule with a bad flag, blank text, or mismatched scope is reported', () =
   assert.ok(errors.some((error) => error.includes('personLoadPercent')));
 });
 
+test('a version 2 file may carry a fictional draft', () => {
+  const plan = JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8'));
+  const base = structuredClone(plan);
+  delete base.drafts;
+  delete base.activeDraftId;
+  plan.schemaVersion = 2;
+  plan.drafts = [{
+    id: 'draft-harrow-slide',
+    name: 'Slide the sensor trial',
+    createdAt: '2026-12-15T00:00:00.000Z',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+    base,
+    edits: [{
+      id: 'set-task-fields:task-trial:start',
+      op: 'set-task-fields',
+      taskId: 'task-trial',
+      fields: { start: '2026-05-04' },
+    }, {
+      id: 'set-person-fields:person-quinn:notes',
+      op: 'set-person-fields',
+      personId: 'person-quinn',
+      fields: { notes: 'Fictional note: on site for the trial week.' },
+    }, {
+      id: 'set-rule-fields:rule-load:enabled',
+      op: 'set-rule-fields',
+      ruleId: 'rule-load',
+      fields: { enabled: false },
+    }],
+  }];
+  plan.activeDraftId = 'draft-harrow-slide';
+  assert.deepEqual(validatePlan(plan), []);
+});
+
+test('version 1 cannot carry drafts, and an unknown edit is rejected', () => {
+  const plan = JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8'));
+  plan.schemaVersion = 1;
+  plan.drafts = [];
+  assert.ok(validatePlan(plan).some((error) => error.includes('schemaVersion 2')));
+  const current = JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8'));
+  current.schemaVersion = 2;
+  current.drafts = [{
+    id: 'draft-bad',
+    name: 'Bad edit',
+    createdAt: '2026-12-15T00:00:00.000Z',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+    base: JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8')),
+    edits: [{ id: 'edit-1', op: 'rewrite-everything' }],
+  }];
+  assert.ok(validatePlan(current).some((error) => error.includes('op')));
+});
+
 test('an unknown field and a bad cycle are reported', () => {
   const plan = JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8'));
   plan.secret = 'do not add';

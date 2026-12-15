@@ -8,7 +8,7 @@ For building a baseline from a schedule or a performance work statement, editing
 
 ## Read an export
 
-The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, and plan rules. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Extra properties are rejected.
+The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, plan rules, and any drafts. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Version 2 may include `rules`, person `notes`, `drafts`, and `activeDraftId`. Extra properties are rejected.
 
 People may include `hourlyRate`, `dailyCapacityHours`, and `notes`. `hourlyRate` is the fully burdened rate ($/h). Older files have only `weeklyCapacityHours`. When `dailyCapacityHours` is missing, the board uses the weekly capacity divided by five. A people CSV names that rate `rate` and also accepts `burdened_rate`. `notes` is optional plain text for availability, travel limits, skills, and similar. The people CSV may include a `notes` column. On import, notes change only when that column is present and the cell is not empty. Roster export always includes the column.
 
@@ -36,6 +36,14 @@ To build or edit a baseline from a performance work statement or a schedule:
 6. Set `funds.asOf` to the Sunday before the report date when you add a funds status.
 
 Do not add fields the schema does not list.
+
+## Drafts
+
+A draft is an uncommitted change set stored on the plan. `drafts` is optional and only valid when `schemaVersion` is `2`. Each draft has `id`, `name`, `createdAt`, `updatedAt`, `base`, and `edits`. `base` is a snapshot of the committed plan, including plan rules and person notes, and must not itself contain drafts. `edits` are structured operations such as `set-task-fields`, `set-person-fields` (including notes), `set-rule-fields`, `upsert-rule`, `remove-rule`, and `reorder-rules`. The board checks an edit by applying it. `activeDraftId` is the draft open for editing, when there is one.
+
+Leave drafts out unless you were asked to propose uncommitted changes. A fictional edit looks like `{ "id": "set-task-fields:task-trial:start", "op": "set-task-fields", "taskId": "task-trial", "fields": { "start": "2026-05-04" } }`.
+
+Comparing two plans does not change the file. The shape of that comparison is described in [plan-diff.md](plan-diff.md).
 
 ## Import a funds status
 

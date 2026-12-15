@@ -6,7 +6,7 @@ description: >
 
 # Ledgerline plan
 
-Ledgerline is a browser-only planning board. You are running on the user's machine. Read `docs/AGENT_GUIDE.md` and `docs/data-schema.json` before writing a file. The schema rejects extra properties. Write `schemaVersion` `2`. A version `1` file still validates. Dates are `YYYY-MM-DD`.
+Ledgerline is a browser-only planning board. You are running on the user's machine. Read `docs/AGENT_GUIDE.md` and `docs/data-schema.json` before writing a file. The schema rejects extra properties. Write `schemaVersion` `2`. A version `1` file still validates. Version 2 may include plan rules, person notes, and drafts. Dates are `YYYY-MM-DD`.
 
 ## Hard rules
 
@@ -94,6 +94,23 @@ node skills/ledgerline-plan/validate-plan.mjs path/to/plan.json
 ```
 
 The script reads `docs/data-schema.json` and uses only Node. Fix every reported path before you return the file. Then give the user the file path and a short summary: what was added or moved, which move mode was used, and anything you left out because the source did not say.
+
+## (f) Drafts
+
+Use schema version 2 when the file includes drafts. A draft is a named list of structured edits on a `base` snapshot of the committed plan, including plan rules and person notes. Do not nest drafts inside `base`. Edits can change a person's notes (`set-person-fields`) and the plan rules (`set-rule-fields`, `upsert-rule`, `remove-rule`, `reorder-rules`). The board applies the edits to show the draft and can apply or discard the whole set. A compact review is used for a small change set; a single date slide counts as one change even when several bars move. More than 8 collapsed changes opens a full compare of the two plans.
+
+`base` is a copy of the committed plan. One fictional edit, on the Harrow example, moves Sensor trial:
+
+```json
+{
+  "id": "set-task-fields:task-trial:start",
+  "op": "set-task-fields",
+  "taskId": "task-trial",
+  "fields": { "start": "2026-05-04" }
+}
+```
+
+Compare output, when you need it, is described in `docs/plan-diff.md`. It is not a second copy of the plan.
 
 ## (e) Worked example
 

@@ -1,5 +1,8 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CompareDialog } from './components/CompareDialog';
 import { DiagnosticsPanel } from './components/Diagnostics';
+import { DraftBar } from './components/DraftBar';
+import { DraftReview } from './components/DraftReview';
 import { Dialogs } from './components/Dialogs';
 import { Gantt } from './components/Gantt';
 import { HoursView } from './components/HoursView';
@@ -103,7 +106,12 @@ function Shell() {
   async function openFile(file: File) {
     try {
       const parsed = validateProgram(await readJsonFile(file));
-      store.replaceProgram(parsed, `Loaded ${file.name}. Stored only in this browser.`);
+      const message = `Loaded ${file.name}. Stored only in this browser.`;
+      if ((store.planFile?.drafts?.length ?? 0) > 0) {
+        store.openDialog({ type: 'confirm-import', program: parsed, filename: file.name });
+        return;
+      }
+      store.replaceProgram(parsed, message);
     } catch (error) {
       const message = error instanceof Error ? `Import failed. ${error.message}` : 'Import failed. The file is not a Ledgerline plan.';
       logDiagnostic(message, 'error');
@@ -121,10 +129,10 @@ function Shell() {
   }
 
   function exportJson() {
-    if (!store.program) return;
-    const filename = `ledgerline-${slugFile(store.program.name)}.json`;
+    if (!store.planFile) return;
+    const filename = `ledgerline-${slugFile(store.planFile.name)}.json`;
     try {
-      downloadText(filename, `${JSON.stringify(store.program, null, 2)}\n`, 'application/json');
+      downloadText(filename, `${JSON.stringify(store.planFile, null, 2)}\n`, 'application/json');
       logDiagnostic(`Exported JSON as ${filename}.`, 'info');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown error';
@@ -184,6 +192,7 @@ function Shell() {
         </span>
         <span>Network connections are blocked. Data stays in local storage until you clear it.</span>
       </div>
+      {store.program && <DraftBar />}
       {store.program ? (
         <>
           <Summary />
@@ -226,6 +235,8 @@ function Shell() {
       {dragging && <div className="drop-mask">Drop a Ledgerline JSON file</div>}
       {store.status && <div className="status" role="status">{store.status}</div>}
       <DiagnosticsPanel />
+      <DraftReview />
+      <CompareDialog />
       <Dialogs />
     </div>
   );
