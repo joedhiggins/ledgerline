@@ -1,5 +1,6 @@
 import { uid } from './format';
-import { weeklyCapacityFromDaily } from './people';
+import { dailyCapacityHours, weeklyCapacityFromDaily } from './people';
+import { categoryName } from './tree';
 import type { Person, Program } from '../types';
 
 export interface PeopleCsvRow {
@@ -8,6 +9,8 @@ export interface PeopleCsvRow {
   rate: number;
   capacityHours: number;
   line: number;
+  /** Set when the file has a notes column. Empty string means the cell was blank. */
+  notes?: string;
 }
 
 export interface PeopleCsvParse {
@@ -21,7 +24,7 @@ function headerKey(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-const HEADER_FIELDS: Record<string, 'name' | 'laborCategory' | 'rate' | 'capacityHours'> = {
+const HEADER_FIELDS: Record<string, 'name' | 'laborCategory' | 'rate' | 'capacityHours' | 'notes'> = {
   name: 'name',
   person: 'name',
   laborcategory: 'laborCategory',
@@ -33,6 +36,8 @@ const HEADER_FIELDS: Record<string, 'name' | 'laborCategory' | 'rate' | 'capacit
   capacity: 'capacityHours',
   dailyhours: 'capacityHours',
   hoursperday: 'capacityHours',
+  notes: 'notes',
+  note: 'notes',
 };
 
 function splitCsvLine(line: string): string[] {
@@ -64,6 +69,7 @@ export function parsePeopleCsv(text: string): PeopleCsvParse {
     laborCategory: header.findIndex((cell) => HEADER_FIELDS[cell] === 'laborCategory'),
     rate: header.findIndex((cell) => HEADER_FIELDS[cell] === 'rate'),
     capacityHours: header.findIndex((cell) => HEADER_FIELDS[cell] === 'capacityHours'),
+    notes: header.findIndex((cell) => HEADER_FIELDS[cell] === 'notes'),
   };
   const errors: string[] = [];
   if (columns.name < 0) errors.push('Add a name column.');
@@ -96,7 +102,15 @@ export function parsePeopleCsv(text: string): PeopleCsvParse {
       errors.push(`Line ${line}: capacity_hours must be greater than zero.`);
       continue;
     }
-    rows.push({ name, laborCategory, rate, capacityHours, line });
+    const notes = columns.notes < 0 ? undefined : (cells[columns.notes] ?? '').trim();
+    rows.push({
+      name,
+      laborCategory,
+      rate,
+      capacityHours,
+      line,
+      ...(notes !== undefined ? { notes } : {}),
+    });
   }
   return { rows, errors };
 }
@@ -107,17 +121,23 @@ export interface PeopleMergePreview {
   laborCategory: string;
   rate: number;
   capacityHours: number;
+  /** Present when a non-empty notes cell would change the stored note. */
+  notesUpdate?: string;
 }
 
 export function previewPeopleMerge(program: Program, rows: PeopleCsvRow[]): PeopleMergePreview[] {
-  const names = new Set(program.people.map((person) => person.name.trim().toLowerCase()));
-  return rows.map((row) => ({
-    name: row.name,
-    action: names.has(row.name.trim().toLowerCase()) ? 'update' : 'add',
-    laborCategory: row.laborCategory,
-    rate: row.rate,
-    capacityHours: row.capacityHours,
-  }));
+  return rows.map((row) => {
+    const existing = program.people.find((person) => person.name.trim().toLowerCase() === row.name.trim().toLowerCase());
+    const notesUpdate = row.notes && existing?.notes !== row.notes ? row.notes : undefined;
+    return {
+      name: row.name,
+      action: existing ? 'update' : 'add',
+      laborCategory: row.laborCategory,
+      rate: row.rate,
+      capacityHours: row.capacityHours,
+      ...(notesUpdate ? { notesUpdate } : {}),
+    };
+  });
 }
 
 export function mergePeopleCsv(program: Program, rows: PeopleCsvRow[]): Program {
@@ -141,6 +161,7 @@ export function mergePeopleCsv(program: Program, rows: PeopleCsvRow[]): Program 
       existing.hourlyRate = row.rate;
       existing.dailyCapacityHours = row.capacityHours;
       existing.weeklyCapacityHours = weeklyCapacityFromDaily(row.capacityHours);
+      if (row.notes) existing.notes = row.notes;
       continue;
     }
     const person: Person = {
@@ -150,9 +171,33 @@ export function mergePeopleCsv(program: Program, rows: PeopleCsvRow[]): Program 
       hourlyRate: row.rate,
       dailyCapacityHours: row.capacityHours,
       weeklyCapacityHours: weeklyCapacityFromDaily(row.capacityHours),
+      ...(row.notes ? { notes: row.notes } : {}),
     };
     people.push(person);
     byName.set(person.name.toLowerCase(), person);
   }
   return { ...program, people, laborCategories: categories };
+}
+
+function cell(value: string | number): string {
+  const text = String(value);
+  if (/[",\n]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
+  return text;
+}
+
+/** Roster CSV. Includes notes. A blank notes cell does not clear notes on import. */
+export function peopleRosterCsv(program: Program): string {
+  const lines = [['name', 'labor_category', 'rate', 'capacity_hours', 'notes'].join(',')];
+  for (const person of program.people) {
+    lines.push(
+      [
+        cell(person.name),
+        cell(categoryName(program, person.laborCategoryId)),
+        cell(person.hourlyRate ?? 0),
+        cell(dailyCapacityHours(person)),
+        cell(person.notes ?? ''),
+      ].join(','),
+    );
+  }
+  return `${lines.join('\n')}\n`;
 }

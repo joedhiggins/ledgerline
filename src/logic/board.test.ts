@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleProgram } from '../sample';
 import { fundsFigures, percentBand, previousSunday, taskOrderFigures } from './funds';
-import { mergePeopleCsv, parsePeopleCsv } from './people-csv';
+import { mergePeopleCsv, parsePeopleCsv, peopleRosterCsv, previewPeopleMerge } from './people-csv';
 import { presetFromProject, projectFromPreset } from './presets';
 import { nextPxPerDay, scrollLeftAfterZoom } from './zoom';
 
@@ -82,5 +82,36 @@ describe('people csv', () => {
     const parsed = parsePeopleCsv('name,labor_category,burdened_rate,capacity_hours\nA. Rivera,Test engineer,130,6\n');
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows[0]?.rate).toBe(130);
+  });
+
+  it('updates notes only when the column is present and the cell is not empty', () => {
+    const rivera = sampleProgram.people.find((person) => person.name === 'A. Rivera');
+    expect(rivera?.notes).toBeTruthy();
+    const withoutColumn = parsePeopleCsv('name,labor_category,rate,capacity_hours\nA. Rivera,Test engineer,125,8\n');
+    expect(withoutColumn.rows[0]?.notes).toBeUndefined();
+    expect(mergePeopleCsv(sampleProgram, withoutColumn.rows).people.find((person) => person.name === 'A. Rivera')?.notes).toBe(rivera?.notes);
+
+    const blank = parsePeopleCsv('name,labor_category,rate,capacity_hours,notes\nA. Rivera,Test engineer,125,8,\n');
+    expect(blank.rows[0]?.notes).toBe('');
+    expect(previewPeopleMerge(sampleProgram, blank.rows)[0]?.notesUpdate).toBeUndefined();
+    expect(mergePeopleCsv(sampleProgram, blank.rows).people.find((person) => person.name === 'A. Rivera')?.notes).toBe(rivera?.notes);
+
+    const changed = parsePeopleCsv('name,labor_category,rate,capacity_hours,notes\nA. Rivera,Test engineer,125,8,"Prefers morning flight tests, no travel in March"\nN. Quinn,Planner,90,8,Can support one test event at a time\n');
+    expect(changed.errors).toEqual([]);
+    const preview = previewPeopleMerge(sampleProgram, changed.rows);
+    expect(preview.find((row) => row.name === 'A. Rivera')?.notesUpdate).toBe('Prefers morning flight tests, no travel in March');
+    expect(preview.find((row) => row.name === 'N. Quinn')?.notesUpdate).toBe('Can support one test event at a time');
+    const next = mergePeopleCsv(sampleProgram, changed.rows);
+    expect(next.people.find((person) => person.name === 'A. Rivera')?.notes).toBe('Prefers morning flight tests, no travel in March');
+    expect(next.people.find((person) => person.name === 'N. Quinn')?.notes).toBe('Can support one test event at a time');
+  });
+
+  it('exports a roster CSV that includes notes', () => {
+    const csv = peopleRosterCsv(sampleProgram);
+    expect(csv.split('\n')[0]).toBe('name,labor_category,rate,capacity_hours,notes');
+    expect(csv).toContain('"Flight-test lead for Falcon Ridge and Kestrel Bay, with no travel in March."');
+    const parsed = parsePeopleCsv(csv);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows.find((row) => row.name === 'C. Brooks')?.notes).toContain('No travel in March');
   });
 });

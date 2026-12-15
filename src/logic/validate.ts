@@ -1,7 +1,9 @@
 import { isIsoDate } from './dates';
 import { roundHours } from './format';
 import { isTaskCycle } from './cycle';
+import { applyPlanMigrations } from './migrations';
 import { weeklyCapacityFromDaily } from './people';
+import { assertRuleReferences, normalizePlanRules } from './plan-rules';
 import { SCHEMA_VERSION, type Assignment, type Dependency, type DependencyType, type Deliverable, type LaborCategory, type Person, type Program, type Project, type ProjectPreset, type Task, type TaskCycle, type TaskOrder, type TaskOrderFunds, type TaskTemplate, type TemplateStep } from '../types';
 
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
@@ -334,10 +336,8 @@ function normalizePreset(value: unknown, path: string, ids: Set<string>): Projec
 }
 
 export function validateProgram(input: unknown): Program {
-  const record = needRecord(input, 'program');
-  if (record.schemaVersion !== SCHEMA_VERSION) {
-    fail(`schemaVersion must be ${SCHEMA_VERSION}.`);
-  }
+  // Issue #9 migration. Later file-format fields belong in src/logic/migrations/.
+  const record = applyPlanMigrations(needRecord(input, 'program'));
   const ids = new Set<string>();
   const program: Program = {
     schemaVersion: SCHEMA_VERSION,
@@ -357,6 +357,7 @@ export function validateProgram(input: unknown): Program {
     ...(record.presets !== undefined
       ? { presets: needArray(record.presets, 'presets').map((item, index) => normalizePreset(item, `presets[${index}]`, ids)) }
       : {}),
+    rules: normalizePlanRules(record.rules, ids),
   };
 
   const categoryIds = new Set(program.laborCategories.map((category) => category.id));
@@ -411,6 +412,8 @@ export function validateProgram(input: unknown): Program {
       }
     }
   }
+
+  assertRuleReferences(program);
 
   return program;
 }

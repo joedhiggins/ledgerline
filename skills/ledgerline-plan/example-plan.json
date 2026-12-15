@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "program-harrow-eval",
   "name": "Harrow sensor eval",
   "summary": "Fictional sensor evaluation. Every name in this file is invented.",
@@ -13,7 +13,21 @@
       "laborCategoryId": "cat-planner",
       "weeklyCapacityHours": 40,
       "dailyCapacityHours": 8,
-      "hourlyRate": 90
+      "hourlyRate": 90,
+      "notes": "Prefers planning work. No travel in March."
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule-load",
+      "text": "Keep each person under 90% load.",
+      "enabled": true,
+      "check": { "kind": "personLoadPercent", "maxPercent": 90 }
+    },
+    {
+      "id": "rule-buffer",
+      "text": "Schedule reviews with at least one week of buffer before delivery.",
+      "enabled": true
     }
   ],
   "templates": [],

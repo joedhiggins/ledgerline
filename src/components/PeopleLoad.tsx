@@ -3,6 +3,7 @@ import { formatDayMonth, formatMonth, formatShort } from '../logic/dates';
 import { formatHours, formatPercent } from '../logic/format';
 import { isOverAllocated, loadPercent, personPeaks, personWeekLoads, timelineWeeks, type WeekCell } from '../logic/load';
 import { categoryName } from '../logic/tree';
+import { PersonNotesMark } from './PersonNotes';
 import { useStore } from '../store';
 
 export function PeopleLoad() {
@@ -77,9 +78,11 @@ export function PeopleLoad() {
                       type="button"
                       className="label-text"
                       style={{ background: 'transparent', border: 0, padding: 0, textAlign: 'left' }}
+                      title={person.notes}
+                      aria-label={person.notes ? `${person.name}. Notes: ${person.notes}` : person.name}
                       onClick={() => setSelection({ kind: 'person', id: person.id })}
                     >
-                      <span className="person-name">{person.name}</span>
+                      <span className="person-name">{person.name} <PersonNotesMark personId={person.id} notes={person.notes} /></span>
                       <span className="sub">{categoryName(program, person.laborCategoryId)} · {formatHours(person.weeklyCapacityHours)}h/wk</span>
                       {over && peak?.peakWeek && (
                         <span className="peak-bad">Peak {formatPercent(peak.peakPercent)} · {formatDayMonth(peak.peakWeek)}</span>
@@ -121,6 +124,7 @@ export function PeopleLoad() {
           <>
             <strong>{pickedPerson.name}</strong>
             <span className="muted"> · week of {formatShort(picked.weekStart)} · {formatHours(pickedCell?.hours ?? 0)}h / {formatHours(pickedPerson.weeklyCapacityHours)}h ({formatPercent(loadPercent(pickedCell?.hours ?? 0, pickedPerson.weeklyCapacityHours))})</span>
+            {pickedPerson.notes ? <p className="person-notes-full">{pickedPerson.notes}</p> : null}
             {pickedCell && pickedCell.tasks.length > 0 ? (
               <ul>
                 {pickedCell.tasks.map((task) => (

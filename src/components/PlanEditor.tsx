@@ -1,6 +1,8 @@
 import { plannedHours } from '../logic/tree';
 import { useStore } from '../store';
 import { formatHours } from '../logic/format';
+import { PersonNotesMark } from './PersonNotes';
+import { PlanRules } from './PlanRules';
 
 export function PlanEditor() {
   const { program, selection, setSelection, openDialog } = useStore();
@@ -34,6 +36,7 @@ export function PlanEditor() {
         </ul>
       )}
       <div className="plan-scroll tree" data-testid="plan-editor">
+        <PlanRules />
         <section className="tree-section">
           <h2>Task orders</h2>
           {program.taskOrders.map((taskOrder) => {
@@ -104,9 +107,10 @@ export function PlanEditor() {
               type="button"
               className="item"
               aria-current={selection?.kind === 'person' && selection.id === person.id}
+              title={person.notes}
               onClick={() => setSelection({ kind: 'person', id: person.id })}
             >
-              <span>{person.name}</span>
+              <span>{person.name} <PersonNotesMark personId={person.id} notes={person.notes} /></span>
               <small>{person.weeklyCapacityHours}h/wk</small>
             </button>
           ))}

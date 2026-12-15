@@ -26,14 +26,14 @@ const categories = [
 ];
 
 const people = [
-  { id: 'person-rivera', name: 'A. Rivera', laborCategoryId: 'cat-engineer', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 125 },
+  { id: 'person-rivera', name: 'A. Rivera', laborCategoryId: 'cat-engineer', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 125, notes: 'Flight-test lead for Falcon Ridge and Kestrel Bay, with no travel in March.' },
   { id: 'person-okonkwo', name: 'M. Okonkwo', laborCategoryId: 'cat-director', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 165 },
   { id: 'person-chen', name: 'J. Chen', laborCategoryId: 'cat-analyst', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 140 },
   { id: 'person-patel', name: 'S. Patel', laborCategoryId: 'cat-systems', weeklyCapacityHours: 32, dailyCapacityHours: 6.4, hourlyRate: 150, notes: 'Part-time systems engineer. Capacity is 6.4 hours a day.' },
   { id: 'person-nguyen', name: 'L. Nguyen', laborCategoryId: 'cat-writer', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 115 },
   { id: 'person-alvarez', name: 'R. Alvarez', laborCategoryId: 'cat-tech', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 95 },
   { id: 'person-okada', name: 'D. Okada', laborCategoryId: 'cat-instrument', weeklyCapacityHours: 40, dailyCapacityHours: 8, hourlyRate: 110 },
-  { id: 'person-brooks', name: 'C. Brooks', laborCategoryId: 'cat-planner', weeklyCapacityHours: 20, dailyCapacityHours: 4, hourlyRate: 100, notes: 'Part-time planner. Capacity is 4 hours a day.' },
+  { id: 'person-brooks', name: 'C. Brooks', laborCategoryId: 'cat-planner', weeklyCapacityHours: 20, dailyCapacityHours: 4, hourlyRate: 100, notes: 'Part-time planner. Capacity is 4 hours a day. No travel in March.' },
 ];
 
 function task(spec) {
@@ -322,7 +322,7 @@ const ngBrief = task({
 });
 
 const program = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: 'program-sentinel-mesa',
   name: 'Program Sentinel Mesa',
   summary:
@@ -464,6 +464,25 @@ const program = {
           ],
         },
       ],
+    },
+  ],
+  rules: [
+    {
+      id: 'rule-load-85',
+      text: 'Keep each person under 85% load.',
+      enabled: true,
+      check: { kind: 'personLoadPercent', maxPercent: 85 },
+    },
+    {
+      id: 'rule-brooks-march',
+      text: 'No travel in March for C. Brooks.',
+      enabled: true,
+      scope: { kind: 'person', personId: 'person-brooks' },
+    },
+    {
+      id: 'rule-review-buffer',
+      text: 'Schedule reviews with at least one week of buffer before delivery.',
+      enabled: false,
     },
   ],
   presets: [

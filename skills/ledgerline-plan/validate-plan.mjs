@@ -75,9 +75,42 @@ function check(value, schema, root, pointer, errors) {
   }
 }
 
+/**
+ * Issue #9. The schema checks types. This checks the pairings it cannot:
+ * a scope kind has only its matching id, rule text is not blank, and a check
+ * is the weekly load percent. Person notes are a string on the person object.
+ */
+export function checkPlanRuleConsistency(data, errors) {
+  if (!isObject(data) || !Object.hasOwn(data, 'rules') || !Array.isArray(data.rules)) return;
+  data.rules.forEach((rule, index) => {
+    if (!isObject(rule)) return;
+    const pointer = `plan.rules[${index}]`;
+    if (typeof rule.text === 'string' && rule.text.trim() === '') errors.push(`${pointer}.text must not be empty`);
+    if (isObject(rule.scope)) {
+      const kind = rule.scope.kind;
+      const key = kind === 'person' ? 'personId' : kind === 'project' ? 'projectId' : kind === 'taskOrder' ? 'taskOrderId' : null;
+      if (!key) errors.push(`${pointer}.scope.kind must be person, project, or taskOrder`);
+      else {
+        if (typeof rule.scope[key] !== 'string' || rule.scope[key].trim() === '') {
+          errors.push(`${pointer}.scope.${key} must be a non-empty string`);
+        }
+        for (const extra of ['personId', 'projectId', 'taskOrderId']) {
+          if (extra !== key && Object.hasOwn(rule.scope, extra)) {
+            errors.push(`${pointer}.scope.${extra} is not used when kind is ${kind}`);
+          }
+        }
+      }
+    }
+    if (isObject(rule.check) && rule.check.kind !== 'personLoadPercent') {
+      errors.push(`${pointer}.check.kind must be personLoadPercent`);
+    }
+  });
+}
+
 export function validatePlan(data, schema = JSON.parse(readFileSync(schemaPath, 'utf8'))) {
   const errors = [];
   check(data, schema, schema, 'plan', errors);
+  checkPlanRuleConsistency(data, errors);
   return errors;
 }
 

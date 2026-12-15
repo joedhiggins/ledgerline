@@ -1,4 +1,8 @@
-export const SCHEMA_VERSION = 1 as const;
+import type { PlanRule } from './logic/plan-rules';
+import { SCHEMA_VERSION } from './logic/migrations';
+
+export type { PlanRule, PlanRuleLoadCheck, PlanRuleScope } from './logic/plan-rules';
+export { SCHEMA_VERSION };
 
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF';
 
@@ -156,6 +160,11 @@ export interface Program {
   templates: TaskTemplate[];
   taskOrders: TaskOrder[];
   presets?: ProjectPreset[];
+  /**
+   * Issue #9. Plain-text planning preferences, in list order.
+   * Isolated from later plan-file fields such as drafts and snapshots.
+   */
+  rules: PlanRule[];
 }
 
 export type TaskOrderPatch = Partial<Omit<TaskOrder, 'id' | 'projects'>>;
