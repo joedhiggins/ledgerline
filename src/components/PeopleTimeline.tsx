@@ -5,6 +5,7 @@ import { addDays, diffDays, eachDate, formatDayMonth, formatShort, isWeekend, ma
 import { formatHours } from '../logic/format';
 import { assignLanes, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
 import { dailyCapacityHours } from '../logic/people';
+import { PersonNotesMark } from './PersonNotes';
 import { useStore } from '../store';
 import type { Deliverable, Person, Program, Task } from '../types';
 
@@ -171,8 +172,14 @@ function PersonRow({
         <button type="button" className="chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${person.name}`} onClick={onToggle}>
           {collapsed ? '▸' : '▾'}
         </button>
-        <button type="button" className="label-text" onClick={onPerson}>
-          <strong>{person.name}</strong>
+        <button
+          type="button"
+          className="label-text"
+          title={person.notes}
+          aria-label={person.notes ? `${person.name}. Notes: ${person.notes}` : person.name}
+          onClick={onPerson}
+        >
+          <strong><PersonNotesMark personId={person.id} notes={person.notes} compact />{person.name}</strong>
           <span>{formatHours(capacity)}h / weekday</span>
         </button>
         <button type="button" onClick={onRemove}>Remove</button>

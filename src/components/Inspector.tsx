@@ -381,7 +381,10 @@ function PersonForm({ program, id }: { program: Program; id: string }) {
           }}
         />
       </label>
-      <label className="field">Notes<textarea value={draft.notes ?? ''} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
+      <label className="field">Notes
+        <span className="muted">Availability, travel limits, skills. Plain text.</span>
+        <textarea value={draft.notes ?? ''} placeholder="No travel in March. Flight-test lead." onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
+      </label>
       <div className="form-actions">
         <button type="button" className="primary" onClick={() => apply(updatePerson(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }))}>Save person</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'person', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>

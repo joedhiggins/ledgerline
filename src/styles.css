@@ -253,6 +253,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   min-width: 0;
 }
 .gantt-label button.chevron { padding: 0 2px; color: var(--ink-soft); }
+.people-timeline .gantt-label button.label-text { flex: 1; overflow: hidden; }
 button.diamond { padding: 0; line-height: 0; }
 .impact button, .card header button {
   background: white;
@@ -558,6 +559,50 @@ button.diamond { padding: 0; line-height: 0; }
 .pct.bad { background: #f6d6d1; color: var(--red); }
 .bad { color: var(--red); }
 .preset-list { display: flex; gap: 12px; flex-wrap: wrap; list-style: none; margin: 0; padding: 8px 12px; }
+.notes-mark,
+.label-text .notes-mark {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  vertical-align: 1px;
+}
+.person-notes-full { margin: 4px 0 0; font-size: 12px; }
+.notes-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--brass);
+  vertical-align: 1px;
+}
+.rules-panel {
+  margin: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  padding: 10px 12px 4px;
+}
+.rules-panel h2 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.rules-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.rule-card { border-top: 1px solid #eee8dc; padding: 8px 0 10px; }
+.rule-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.rule-actions label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-soft); }
+.rule-miss { margin: 4px 0 0; padding-left: 18px; color: var(--amber); font-size: 12px; }
+.rule-ok { margin: 4px 0 0; color: var(--ink-soft); font-size: 12px; }
 
 @media (max-width: 1100px) {
   .workspace { flex-direction: column; }

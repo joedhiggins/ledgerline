@@ -157,6 +157,7 @@ function AddPerson() {
   const [laborCategoryId, setLaborCategoryId] = useState(program?.laborCategories[0]?.id ?? '');
   const [dailyCapacityHours, setDailyCapacityHours] = useState(8);
   const [hourlyRate, setHourlyRate] = useState(0);
+  const [notes, setNotes] = useState('');
   if (!program) return null;
   return (
     <Modal title="Add person" onClose={closeDialog}>
@@ -170,6 +171,10 @@ function AddPerson() {
       </label>
       <label className="field">Capacity hours per day<input type="number" min={0.5} step={0.5} value={dailyCapacityHours} onChange={(event) => setDailyCapacityHours(Number(event.target.value))} /></label>
       <label className="field">Fully burdened rate ($/h)<input type="number" min={0} value={hourlyRate} onChange={(event) => setHourlyRate(Number(event.target.value))} /></label>
+      <label className="field">Notes
+        <span className="muted">Availability, travel limits, skills. Plain text.</span>
+        <textarea value={notes} placeholder="No travel in March." onChange={(event) => setNotes(event.target.value)} />
+      </label>
       <div className="dialog-actions">
         <button type="button" onClick={closeDialog}>Cancel</button>
         <button
@@ -185,6 +190,7 @@ function AddPerson() {
               dailyCapacityHours: Math.max(0.5, dailyCapacityHours),
               weeklyCapacityHours: weeklyCapacityFromDaily(Math.max(0.5, dailyCapacityHours)),
               hourlyRate: Math.max(0, hourlyRate),
+              ...(notes.trim() ? { notes: notes.trim() } : {}),
             }));
             setSelection({ kind: 'person', id });
             closeDialog();
@@ -457,17 +463,22 @@ function RenamePreset({ presetId }: { presetId: string }) {
 
 function ImportPeople() {
   const { program, closeDialog, apply } = useStore();
-  const [text, setText] = useState('name,labor_category,rate,capacity_hours\nA. Sample,Planner,90,8');
+  const [text, setText] = useState('name,labor_category,rate,capacity_hours,notes\nA. Sample,Planner,90,8,No travel in March');
   const parsed = parsePeopleCsv(text);
   const preview = program && parsed.errors.length === 0 ? previewPeopleMerge(program, parsed.rows) : [];
   if (!program) return null;
   return (
     <Modal title="Import people" onClose={closeDialog}>
-      <p className="muted">Columns: name, labor_category, rate, capacity_hours. rate is the fully burdened rate ($/h); burdened_rate is accepted as well. Matching names are updated. Nothing is removed.</p>
+      <p className="muted">Columns: name, labor_category, rate, capacity_hours. Optional notes column. Notes update only when that column is present and the cell is not empty. rate is the fully burdened rate ($/h); burdened_rate is accepted as well. Matching names are updated. Nothing is removed.</p>
       <label className="field">CSV<textarea value={text} onChange={(event) => setText(event.target.value)} rows={6} /></label>
       {parsed.errors.length > 0 ? <ul>{parsed.errors.map((error) => <li key={error}>{error}</li>)}</ul> : (
         <ul>
-          {preview.map((row) => <li key={row.name}>{row.action === 'add' ? 'Add' : 'Update'} {row.name} · {row.laborCategory} · Fully burdened rate ($/h) {row.rate} · {row.capacityHours}h/day</li>)}
+          {preview.map((row) => (
+            <li key={`${row.action}-${row.name}`}>
+              {row.action === 'add' ? 'Add' : 'Update'} {row.name} · {row.laborCategory} · Fully burdened rate ($/h) {row.rate} · {row.capacityHours}h/day
+              {row.notesUpdate ? ` · notes: ${row.notesUpdate}` : ''}
+            </li>
+          ))}
         </ul>
       )}
       <div className="dialog-actions">

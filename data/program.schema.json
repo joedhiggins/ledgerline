@@ -7,7 +7,10 @@
   "additionalProperties": false,
   "required": ["schemaVersion", "id", "name", "summary", "laborCategories", "people", "templates", "taskOrders"],
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": {
+      "description": "Issue #9 writes 2. Version 1 remains valid and is migrated on import (rules becomes [] when absent). Person notes already existed. Later fields such as drafts should extend this enum in their own change.",
+      "enum": [1, 2]
+    },
     "id": { "type": "string", "minLength": 1 },
     "name": { "type": "string", "minLength": 1 },
     "summary": { "type": "string" },
@@ -30,6 +33,11 @@
     "presets": {
       "type": "array",
       "items": { "$ref": "#/$defs/preset" }
+    },
+    "rules": {
+      "description": "Issue #9. Plan-level plain-text preferences, in list order. Omitted on older files.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/planRule" }
     }
   },
   "$defs": {
@@ -57,7 +65,10 @@
         "weeklyCapacityHours": { "type": "number", "exclusiveMinimum": 0 },
         "dailyCapacityHours": { "type": "number", "exclusiveMinimum": 0, "description": "Hours on one weekday. When omitted, weekly capacity divided by five is used." },
         "hourlyRate": { "type": "number", "minimum": 0, "description": "Fully burdened rate ($/h). Forecast is assigned hours times this rate, with no fee or other add-on." },
-        "notes": { "type": "string" }
+        "notes": {
+          "description": "Issue #9. Optional plain text: availability, travel limits, skills, and similar.",
+          "type": "string"
+        }
       }
     },
     "dependency": {
@@ -252,6 +263,44 @@
             }
           }
         }
+      }
+    },
+    "planRuleScope": {
+      "description": "Issue #9. Optional. Omit the scope for a plan-wide rule. kind selects exactly one id field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["person", "project", "taskOrder"] },
+        "personId": { "type": "string", "minLength": 1 },
+        "projectId": { "type": "string", "minLength": 1 },
+        "taskOrderId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "planRuleCheck": {
+      "description": "Issue #9. Optional. The only machine-readable check is weekly load percent, which reuses the people-view figure. Text remains the rule.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "maxPercent"],
+      "properties": {
+        "kind": { "const": "personLoadPercent" },
+        "maxPercent": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "planRule": {
+      "description": "Issue #9. One plain-text planning preference.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "enabled": {
+          "description": "Optional. The board treats a missing flag as true and writes the flag on export.",
+          "type": "boolean"
+        },
+        "scope": { "$ref": "#/$defs/planRuleScope" },
+        "check": { "$ref": "#/$defs/planRuleCheck" }
       }
     }
   }

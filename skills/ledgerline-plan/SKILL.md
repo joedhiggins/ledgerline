@@ -6,7 +6,7 @@ description: >
 
 # Ledgerline plan
 
-Ledgerline is a browser-only planning board. You are running on the user's machine. Read `docs/AGENT_GUIDE.md` and `docs/data-schema.json` before writing a file. The schema rejects extra properties. `schemaVersion` is `1`. Dates are `YYYY-MM-DD`.
+Ledgerline is a browser-only planning board. You are running on the user's machine. Read `docs/AGENT_GUIDE.md` and `docs/data-schema.json` before writing a file. The schema rejects extra properties. Write `schemaVersion` `2`. A version `1` file still validates. Dates are `YYYY-MM-DD`.
 
 ## Hard rules
 
@@ -52,11 +52,13 @@ Shift linked deliverables by the same number of days when their task moves. "Sli
 People import columns, in this order when you are choosing the header:
 
 ```csv
-name,labor_category,rate,capacity_hours
-N. Quinn,Planner,90,8
+name,labor_category,rate,capacity_hours,notes
+N. Quinn,Planner,90,8,Prefers planning work. No travel in March.
 ```
 
 `rate` is the fully burdened rate in dollars per hour. Forecast is assigned hours times that rate. Do not add a fee or any other multiplier. `burdened_rate` is an accepted alias for the same column. `capacity_hours` is hours per day. The board merges by name and does not delete people who are missing from the file.
+
+`notes` is optional. Leave the column off when you are not changing notes. When the column is present, a non-empty cell replaces that person's notes. A blank cell does not clear them. Roster export always includes the column. Notes are plain text: availability, travel limits, skills, and similar. The fictional row above is an example.
 
 Funds status, one row per task order. `as_of` is the Sunday before the report. Ignore balance, percent, forecast, and overrun columns if you are copying a wider sheet; do not write them.
 
@@ -66,6 +68,22 @@ TO-4401,80000,8000,20000,5000,2026-04-05
 ```
 
 `task_order` must match an existing task order id, number, or title. Money may be a plain number. The fictional row above is an example, not a default to copy onto a real plan.
+
+## People notes and plan rules
+
+A person may include `notes` with the same plain text as the CSV column.
+
+`rules` is an optional array of plain-text preferences. New files should include it, even when it is empty. The board writes schemaVersion 2 and always exports `rules`. Each entry has:
+
+- `id`, unique in the file
+- `text`, the preference
+- `enabled`, optional boolean, default true
+- `scope`, optional. `{ "kind": "person", "personId" }`, `{ "kind": "project", "projectId" }`, or `{ "kind": "taskOrder", "taskOrderId" }`. Omit it for the whole plan. Use only the id field that matches `kind`.
+- `check`, optional. The only form is `{ "kind": "personLoadPercent", "maxPercent": 90 }`. It uses the same weekly load figure as the people view. Text stays the rule. There is no general rules engine.
+
+Fictional examples: "Keep each person under 90% load.", "No one on more than 3 projects at once.", "Schedule reviews with at least one week of buffer before delivery.", "No travel in March for N. Quinn."
+
+Version 1 files without `rules` still validate. Do not invent notes or rules the user did not ask for. These fields are separate from any later draft or snapshot fields.
 
 ## (d) Validate, then hand it back
 
@@ -92,7 +110,7 @@ Output: [example-plan.json](example-plan.json).
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "program-harrow-eval",
   "name": "Harrow sensor eval",
   "summary": "Fictional sensor evaluation. Every name in this file is invented.",
@@ -103,8 +121,22 @@ Output: [example-plan.json](example-plan.json).
     "laborCategoryId": "cat-planner",
     "weeklyCapacityHours": 40,
     "dailyCapacityHours": 8,
-    "hourlyRate": 90
+    "hourlyRate": 90,
+    "notes": "Prefers planning work. No travel in March."
   }],
+  "rules": [
+    {
+      "id": "rule-load",
+      "text": "Keep each person under 90% load.",
+      "enabled": true,
+      "check": { "kind": "personLoadPercent", "maxPercent": 90 }
+    },
+    {
+      "id": "rule-buffer",
+      "text": "Schedule reviews with at least one week of buffer before delivery.",
+      "enabled": true
+    }
+  ],
   "templates": [],
   "taskOrders": [{
     "id": "to-4401",

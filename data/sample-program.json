@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "program-sentinel-mesa",
   "name": "Program Sentinel Mesa",
   "summary": "Fictional range-support portfolio for the Mesa Test Directorate. Every task order, project, person, and hour in this file is invented.",
@@ -52,7 +52,8 @@
       "laborCategoryId": "cat-engineer",
       "weeklyCapacityHours": 40,
       "dailyCapacityHours": 8,
-      "hourlyRate": 125
+      "hourlyRate": 125,
+      "notes": "Flight-test lead for Falcon Ridge and Kestrel Bay, with no travel in March."
     },
     {
       "id": "person-okonkwo",
@@ -110,7 +111,7 @@
       "weeklyCapacityHours": 20,
       "dailyCapacityHours": 4,
       "hourlyRate": 100,
-      "notes": "Part-time planner. Capacity is 4 hours a day."
+      "notes": "Part-time planner. Capacity is 4 hours a day. No travel in March."
     }
   ],
   "templates": [
@@ -1034,6 +1035,31 @@
           ]
         }
       ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule-load-85",
+      "text": "Keep each person under 85% load.",
+      "enabled": true,
+      "check": {
+        "kind": "personLoadPercent",
+        "maxPercent": 85
+      }
+    },
+    {
+      "id": "rule-brooks-march",
+      "text": "No travel in March for C. Brooks.",
+      "enabled": true,
+      "scope": {
+        "kind": "person",
+        "personId": "person-brooks"
+      }
+    },
+    {
+      "id": "rule-review-buffer",
+      "text": "Schedule reviews with at least one week of buffer before delivery.",
+      "enabled": false
     }
   ],
   "presets": [

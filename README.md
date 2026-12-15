@@ -113,7 +113,7 @@ A local agent that turns a schedule or a performance work statement into a plan 
 
 **Timeline.** Rows are task order, then project, then task, plus a deliverable row of diamonds. A hatched band is the period of performance. Drag a project bar to move every task and deliverable in that project. Drag a task bar to move that task. Arrow keys nudge the selection by one day, or by a week with Shift. Tight finish-to-start successors follow. A successor with slack stays put until the predecessor runs into it.
 
-**People.** Each cell is a person's allocated hours for that week, as a percent of their weekly capacity. Red is over 100%. Hours are spread across the weekdays inside the task bar. Click a cell to see which tasks contribute.
+**People.** Each cell is a person's allocated hours for that week, as a percent of their weekly capacity. Red is over 100%. Hours are spread across the weekdays inside the task bar. Click a cell to see which tasks contribute. A Notes mark on a person row shows that person's availability, travel, and skills notes. Edit the notes on the person.
 
 **Hours.** Each task order shows planned hours, funded hours, and the ceiling, plus a cumulative planned burn. This is a planned spread, not timekeeping actuals.
 
@@ -127,19 +127,19 @@ A local agent that turns a schedule or a performance work statement into a plan 
 
 Dashed marks on the timeline are the dates from before the change. **Undo** restores the previous plan. Ctrl+Z does the same. Dismiss keeps the change and hides the panel.
 
-**Plan.** Add task orders, projects, people, and one-off tasks. A new project can be blank or built from a template. The sample includes **Standard test event** (planning, readiness review, execution, data reduction, report writing) and **Analysis package**. The inspector edits people, task orders, projects, tasks, assignments, and dependencies (FS, SS, FF, SF, with lag). Templates are editable from the Plan list.
+**Plan.** Add task orders, projects, people, and one-off tasks. A new project can be blank or built from a template. The sample includes **Standard test event** (planning, readiness review, execution, data reduction, report writing) and **Analysis package**. The inspector edits people, task orders, projects, tasks, assignments, and dependencies (FS, SS, FF, SF, with lag). Templates are editable from the Plan list. Plan rules are a plain-text list on this view. A rule can optionally check weekly load against a percent. The text is what is stored.
 
 On the sample, dragging **Project Falcon Ridge** pushes **Kestrel Bay** execution, because that execution starts the day Falcon Ridge execution finishes. Slipping **Project Harbor Line** by 21 days pushes the data package past 30 Apr 2027 and over-allocates L. Nguyen against the Kestrel Bay report. Adding another Standard test event onto TO-1847 crosses that task order's ceiling.
 
 ## Data model
 
-One JSON document is the whole plan. `schemaVersion` is `1`. Dates are `YYYY-MM-DD`. Durations and lag are calendar days. A machine-readable copy of this schema is `data/program.schema.json`. The sample file is `data/sample-program.json`. Regenerate that file with `node scripts/build-sample.mjs` if you change the builder.
+One JSON document is the whole plan. The file's `schemaVersion` is `2`. A version `1` file still opens: import stores it as version `2` and adds `rules: []` when that list is missing. The rest of the plan is unchanged. Dates are `YYYY-MM-DD`. Durations and lag are calendar days. A machine-readable copy of this schema is `data/program.schema.json`. The sample file is `data/sample-program.json`. Regenerate that file with `node scripts/build-sample.mjs` if you change the builder.
 
 Ids are unique across the file. A task order contains projects. A project contains tasks and deliverables. Dependencies point at a predecessor task by id and may cross projects and task orders.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "program-sentinel-mesa",
   "name": "Program Sentinel Mesa",
   "summary": "Fictional portfolio.",
@@ -151,7 +151,16 @@ Ids are unique across the file. A task order contains projects. A project contai
       "id": "person-rivera",
       "name": "A. Rivera",
       "laborCategoryId": "cat-engineer",
-      "weeklyCapacityHours": 40
+      "weeklyCapacityHours": 40,
+      "notes": "Flight-test lead. No travel in March."
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule-load",
+      "text": "Keep each person under 85% load.",
+      "enabled": true,
+      "check": { "kind": "personLoadPercent", "maxPercent": 85 }
     }
   ],
   "templates": [
@@ -235,12 +244,16 @@ Field notes:
 | `dependencies.type` | `FS` finish-to-start, `SS` start-to-start, `FF` finish-to-finish, `SF` start-to-finish. |
 | `lagDays` | Calendar days added to the dependency. |
 | `linkedTaskId` | When that task moves, the deliverable moves by the same number of days. |
+| `people[].notes` | Optional plain text: availability, travel limits, skills, and similar. |
+| `rules` | Plain-text preferences, in list order. Each has `id`, `text`, optional `enabled` (default true), optional `scope` (`person`, `project`, or `taskOrder`), and optional `check`. The only check is `personLoadPercent`, the same weekly load figure as the people view. Text is the rule. |
 
 People load uses assignment hours, spread evenly across weekdays (Monday–Friday) inside the task. A task that falls only on a weekend puts its hours on the start date. Weekly capacity is `weeklyCapacityHours` (40 for a full week, less for part-time). A week starts on Monday.
 
-Import checks `schemaVersion`, dates, numbers, and references. Unknown people, tasks, or labor categories are rejected. Export writes the plan currently in memory, pretty-printed. Loading that file again restores the same plan.
+Import accepts schemaVersion 1 or 2, then checks dates, numbers, and references. Unknown people, tasks, labor categories, or rule scopes are rejected. Export writes the plan currently in memory, pretty-printed, at schemaVersion 2. Loading that file again restores the same plan, including notes and rules.
 
-The people CSV columns are: Person, Labor category, Week starting, Allocated hours, Capacity hours, Percent of capacity, Over allocated. Weeks with no hours are omitted.
+The people-load CSV columns are: Person, Labor category, Week starting, Allocated hours, Capacity hours, Percent of capacity, Over allocated. Weeks with no hours are omitted.
+
+The people roster CSV columns are: name, labor_category, rate, capacity_hours, notes. `notes` is optional on import. A non-empty cell updates that person's notes. A blank cell, or a file with no notes column, leaves the stored notes alone. Export roster includes the column.
 
 ## Limits, and what v2 could add
 

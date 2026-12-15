@@ -1,5 +1,6 @@
 import { addDays, diffDays, formatDelta } from './dates';
 import { uid } from './format';
+import { rulesWithoutScopes } from './plan-rules';
 import { findCycles, relaxSchedule } from './schedule';
 import { instantiateTemplate } from './template';
 import { allTasks, findDeliverable, findProject, findTask, findTaskOrder } from './tree';
@@ -546,6 +547,7 @@ export function deleteProject(program: Program, projectId: string): Mutation {
   const taskIds = new Set(located.project.tasks.map((task) => task.id));
   const draft: Program = {
     ...program,
+    rules: rulesWithoutScopes(program.rules, (scope) => scope.kind === 'project' && scope.projectId === projectId),
     taskOrders: program.taskOrders.map((taskOrder) => ({
       ...taskOrder,
       projects: taskOrder.projects
@@ -566,8 +568,15 @@ export function deleteTaskOrder(program: Program, taskOrderId: string): Mutation
   const current = findTaskOrder(program, taskOrderId);
   if (!current) return emptyMutation(program);
   const taskIds = new Set(current.projects.flatMap((project) => project.tasks.map((task) => task.id)));
+  const projectIds = new Set(current.projects.map((project) => project.id));
   const draft: Program = {
     ...program,
+    rules: rulesWithoutScopes(
+      program.rules,
+      (scope) =>
+        (scope.kind === 'taskOrder' && scope.taskOrderId === taskOrderId) ||
+        (scope.kind === 'project' && projectIds.has(scope.projectId)),
+    ),
     taskOrders: program.taskOrders
       .filter((taskOrder) => taskOrder.id !== taskOrderId)
       .map((taskOrder) => ({
@@ -589,6 +598,7 @@ export function deletePerson(program: Program, personId: string): Mutation {
   if (!person) return emptyMutation(program);
   const draft: Program = {
     ...program,
+    rules: rulesWithoutScopes(program.rules, (scope) => scope.kind === 'person' && scope.personId === personId),
     people: program.people.filter((item) => item.id !== personId),
     taskOrders: program.taskOrders.map((taskOrder) => ({
       ...taskOrder,

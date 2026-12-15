@@ -35,8 +35,13 @@ describe('sample program', () => {
     expect(again).toEqual(parsed);
   });
 
-  it('rejects a file that is not schema version 1', () => {
-    expect(() => validateProgram({ ...sampleProgram, schemaVersion: 2 })).toThrow(/schemaVersion/);
+  it('migrates schema version 1 and rejects other versions', () => {
+    const { rules: _rules, ...legacy } = sampleProgram;
+    const migrated = validateProgram({ ...legacy, schemaVersion: 1 });
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.rules).toEqual([]);
+    expect(migrated.people).toEqual(sampleProgram.people);
+    expect(() => validateProgram({ ...sampleProgram, schemaVersion: 3 })).toThrow(/schemaVersion/);
   });
 
   it('starts with people over 100 percent', () => {
