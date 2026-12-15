@@ -2,6 +2,33 @@ import { validateProgram } from './logic/validate';
 import type { Program } from './types';
 
 const STORAGE_KEY = 'ledgerline.program.v1';
+const SAVED_AT_KEY = 'ledgerline.savedAt.v1';
+
+export function storageAvailable(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const key = 'ledgerline.storage-probe';
+    localStorage.setItem(key, '1');
+    const ok = localStorage.getItem(key) === '1';
+    localStorage.removeItem(key);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function readLastSavedAt(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(SAVED_AT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markStoredSave(stamp: string): void {
+  localStorage.setItem(SAVED_AT_KEY, stamp);
+}
 
 export function loadStoredProgram(): Program | null {
   try {
@@ -23,4 +50,5 @@ export function saveStoredProgram(program: Program | null): void {
 
 export function clearStoredProgram(): void {
   localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(SAVED_AT_KEY);
 }

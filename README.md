@@ -34,7 +34,48 @@ npm run build
 npm run preview
 ```
 
-`npm test` checks the scheduler, the sample plan, import validation, and the people-load CSV. `npm run build` writes a static site to `dist/`.
+`npm test` checks the scheduler, the sample plan, import validation, and the people-load CSV. `npm run build` writes a static site to `dist/`. That command is still the GitHub Pages build. It keeps the absolute `/ledgerline/` base.
+
+## Offline copy
+
+`npm run build:offline` writes a second copy for a computer that can open a local page and nothing else. The Pages build is unchanged.
+
+The offline copy is one `index.html`. The script and the stylesheet are inside that file, and the icon is a data URI. A separate `.js` file only runs when the server labels it as JavaScript. Inlining avoids that failure on a small static server, and it avoids a blank page when developer tools are unavailable. The file uses relative URLs, so it does not depend on a particular site path or origin. There is no service worker. The production page still blocks network connections.
+
+```bash
+npm run build:offline
+```
+
+The command writes `dist-offline/`:
+
+| Path | What it is |
+| --- | --- |
+| `app/index.html` | The whole board |
+| `ledgerline-serve.ps1` | PowerShell 5.1 static server |
+| `ledgerline-offline.zip` | `app/` and `ledgerline-serve.ps1` |
+| `preview/` | The download page, the zip, and `ledgerline-serve.txt` |
+
+Copy `ledgerline-offline.zip` to the other computer and unzip it. Leave the `app` folder next to `ledgerline-serve.ps1`. In that folder, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\ledgerline-serve.ps1
+```
+
+Open http://localhost:8787/ . The server accepts GET on that address only. It does not need an administrator account or a URL reservation. Close the PowerShell window to stop it.
+
+`ledgerline-serve.txt` is the same script with a `.txt` name, for a browser that will not download a `.ps1` file. Save it as `ledgerline-serve.ps1`. Do not leave the name as `ledgerline-serve.ps1.txt`.
+
+On a machine with Chrome, `node scripts/verify-offline.mjs` loads that build at `http://127.0.0.1:8787/` and under a non-root path, with other hosts blocked, and runs the checklist below. It is not part of `npm test`.
+
+A pull request preview publishes those downloads at `preview/pr-<N>/offline/` and does not put them on the live site root.
+
+### Checklist
+
+- The timeline (Gantt) view renders.
+- Editing a field and saving it works.
+- The plan is still there after you close the browser and open http://localhost:8787/ again.
+- Import JSON and Export JSON work.
+- Diagnostics, the small control at the lower left, shows no errors. Use Copy if you need the log. It includes the build version and commit, whether storage is available, the last save time, and load or export results.
 
 ## Deploy
 

@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { analyzeImpact, type ImpactReport } from './logic/impact';
 import { applyMove, type MoveMode, type MoveSpec } from './logic/move';
 import { shiftDeliverable as shiftDeliverableMutation, shiftProject as shiftProjectMutation, shiftTasks as shiftTasksMutation, type Mutation } from './logic/mutate';
+import { logDiagnostic } from './diagnostics';
 import { sampleProgram } from './sample';
-import { clearStoredProgram, loadStoredProgram, saveStoredProgram } from './storage';
+import { clearStoredProgram, loadStoredProgram, markStoredSave, saveStoredProgram } from './storage';
 import type { Program } from './types';
 
 export type ViewId = 'gantt' | 'people' | 'hours' | 'funds' | 'plan';
@@ -104,7 +105,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = loadStoredProgram();
-    if (stored) bump(stored);
+    if (stored) {
+      bump(stored);
+      logDiagnostic('Loaded the plan stored in this browser.', 'info');
+    } else {
+      logDiagnostic('No plan is stored in this browser.', 'info');
+    }
     setReady(true);
   }, [bump]);
 
@@ -112,6 +118,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     try {
       saveStoredProgram(program);
+      if (!program) return;
+      const stamp = new Date().toISOString();
+      markStoredSave(stamp);
+      logDiagnostic(`Saved the plan in this browser at ${stamp}.`, 'info');
     } catch {
       setStatus('Could not save in this browser. The plan is still open in this tab.');
     }

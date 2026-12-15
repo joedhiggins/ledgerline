@@ -42,6 +42,18 @@ jobs:
           npm run build
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" dist/index.html
           grep -F "connect-src 'none'" dist/index.html
+          npm run build:offline
+          rm -rf dist/offline
+          cp -a dist-offline/preview dist/offline
+          node scripts/pack-offline.mjs --check dist/offline
+          if grep -F 'ledgerline-offline' dist/index.html; then
+            echo "Preview app index mentions the offline bundle" >&2
+            exit 1
+          fi
+          if [ -f dist/ledgerline-offline.zip ]; then
+            echo "Offline zip leaked onto the app root" >&2
+            exit 1
+          fi
       - name: Upload preview build
         uses: actions/upload-artifact@v7
         with:
@@ -139,6 +151,13 @@ jobs:
           grep -F "/ledgerline/preview/pr-${{ github.event.number }}/assets/" "site/preview/pr-${{ github.event.number }}/index.html"
           grep -F "connect-src 'none'" site/index.html
           grep -F "connect-src 'none'" "site/preview/pr-${{ github.event.number }}/index.html"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/index.html"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-offline.zip"
+          test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-serve.txt"
+          if [ -e site/offline ] || [ -f site/ledgerline-offline.zip ]; then
+            echo "Offline bundle landed on the live root" >&2
+            exit 1
+          fi
       - name: Upload Pages artifact
         id: upload
         if: env.skip != 'true'

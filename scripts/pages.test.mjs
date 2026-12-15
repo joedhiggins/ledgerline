@@ -191,6 +191,16 @@ test('Pages upload and deploy are separate jobs so the artifact list can catch u
   }
 });
 
+test('offline bundle is published from the preview workflow only', async () => {
+  const preview = await readFile(new URL('../.github/workflows/preview.yml', import.meta.url), 'utf8');
+  const pages = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.match(preview, /npm run build:offline/);
+  assert.match(preview, /dist\/offline/);
+  assert.match(preview, /pack-offline\.mjs --check dist\/offline/);
+  assert.doesNotMatch(pages, /build:offline/);
+  assert.doesNotMatch(pages, /ledgerline-offline/);
+});
+
 test('liveScriptName reads the root script from a built index', () => {
   assert.equal(
     liveScriptName('<script type="module" src="/ledgerline/assets/index-AbCd1234.js"></script>'),
@@ -204,6 +214,10 @@ test('preview comment names the stable preview URL and the live site', () => {
   const posted = commentBody({ pr: '8', sha: 'abc123', removed: false });
   assert.match(posted, /<!-- ledgerline-preview -->/);
   assert.match(posted, /https:\/\/joedhiggins\.github\.io\/ledgerline\/preview\/pr-8\//);
+  assert.match(posted, /https:\/\/joedhiggins\.github\.io\/ledgerline\/preview\/pr-8\/offline\//);
+  assert.match(posted, /ledgerline-offline\.zip/);
+  assert.match(posted, /ledgerline-serve\.txt/);
+  assert.doesNotMatch(posted, /\.ps1\.txt/);
   assert.match(posted, /`abc123`/);
   assert.match(posted, /https:\/\/joedhiggins\.github\.io\/ledgerline\//);
   const removed = commentBody({ pr: '8', sha: 'abc123', removed: true });

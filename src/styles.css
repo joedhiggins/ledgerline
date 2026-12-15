@@ -505,6 +505,48 @@ button.diamond { padding: 0; line-height: 0; }
   box-shadow: var(--shadow);
 }
 .boot { padding: 24px; }
+.diag-toggle {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 24;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: var(--navy);
+  color: #f6f3eb;
+  font-size: 11px;
+  opacity: 0.72;
+}
+.diag-toggle:hover, .diag-toggle[aria-expanded="true"] { opacity: 1; }
+.diag-toggle.bad { background: var(--red); opacity: 1; }
+.diag-panel {
+  position: fixed;
+  left: 8px;
+  bottom: 36px;
+  z-index: 24;
+  width: min(440px, calc(100vw - 16px));
+  max-height: min(52vh, 380px);
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--bg-elev);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+.diag-panel header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.diag-panel p { margin: 6px 0; }
+.diag-panel textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+  font: 11px/1.4 var(--mono);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.diag-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .day-flag { position: absolute; top: 4px; width: 3px; height: 26px; background: var(--red); opacity: 0.45; pointer-events: none; }
 .funds { padding: 12px; overflow: auto; }
 .funds-table { border-collapse: collapse; font-size: 12px; width: 100%; }
@@ -530,7 +572,7 @@ button.diamond { padding: 0; line-height: 0; }
 @page { size: landscape; margin: 10mm; }
 
 @media print {
-  .topbar, .banner, .strip, .viewtabs, .inspector, .impact, .status, .skip, .drop-mask { display: none !important; }
+  .topbar, .banner, .strip, .viewtabs, .inspector, .impact, .status, .skip, .drop-mask, .diag-toggle, .diag-panel { display: none !important; }
   .toolbar > :not(.legend) { display: none !important; }
   .legend { display: flex !important; }
   .app, .workspace, .main, .viewbody, .gantt, .gantt-scroll { display: block !important; height: auto !important; overflow: visible !important; }
