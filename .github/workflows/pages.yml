@@ -50,6 +50,12 @@ jobs:
             exit 1
           fi
           grep -F "connect-src 'none'" dist/index.html
+          npm run build:offline
+          node scripts/stage-offline-dist.mjs
+          if grep -F 'ledgerline-offline' dist/index.html; then
+            echo "Live app index mentions the offline bundle" >&2
+            exit 1
+          fi
       - name: Record main script
         id: script
         run: |
@@ -69,6 +75,10 @@ jobs:
           fi
           grep -F "connect-src 'none'" site/index.html
           grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
+          test -f site/offline/index.html
+          test -f site/offline/ledgerline-offline.zip
+          test -f site/offline/ledgerline-serve.txt
+          node scripts/check-offline-placement.mjs --site site --main-dist dist
       - name: Upload Pages artifact
         id: upload
         uses: actions/upload-pages-artifact@v5

@@ -116,6 +116,13 @@ jobs:
             exit 1
           fi
           grep -F "connect-src 'none'" dist/index.html
+          # Current main may predate the offline build. When it has the script,
+          # stage that commit's downloads at dist/offline. Never copy the pull
+          # request bundle onto the live root.
+          if grep -q '"build:offline"' package.json; then
+            npm run build:offline
+            node scripts/stage-offline-dist.mjs
+          fi
       - name: Record main script
         id: script
         if: env.skip != 'true'
@@ -154,10 +161,10 @@ jobs:
           test -f "site/preview/pr-${{ github.event.number }}/offline/index.html"
           test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-offline.zip"
           test -f "site/preview/pr-${{ github.event.number }}/offline/ledgerline-serve.txt"
-          if [ -e site/offline ] || [ -f site/ledgerline-offline.zip ]; then
-            echo "Offline bundle landed on the live root" >&2
-            exit 1
-          fi
+          node repo/scripts/check-offline-placement.mjs \
+            --site site \
+            --main-dist live/dist \
+            --preview-dist preview-dist
       - name: Upload Pages artifact
         id: upload
         if: env.skip != 'true'
@@ -234,6 +241,10 @@ jobs:
           npm run build
           grep -F 'src="/ledgerline/assets/' dist/index.html
           grep -F "connect-src 'none'" dist/index.html
+          if grep -q '"build:offline"' package.json; then
+            npm run build:offline
+            node scripts/stage-offline-dist.mjs
+          fi
       - name: Record main script
         id: script
         if: steps.gate.outputs.closed == 'true'
@@ -264,6 +275,7 @@ jobs:
             exit 1
           fi
           grep -F "/ledgerline/assets/${{ steps.script.outputs.name }}" site/index.html
+          node repo/scripts/check-offline-placement.mjs --site site --main-dist live/dist
           printf '%s\n' "$result" >> "$GITHUB_OUTPUT"
           echo "comment=true" >> "$GITHUB_OUTPUT"
       - name: Upload Pages artifact

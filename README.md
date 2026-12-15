@@ -67,7 +67,7 @@ Open http://localhost:8787/ . The server accepts GET on that address only. It do
 
 On a machine with Chrome, `node scripts/verify-offline.mjs` loads that build at `http://127.0.0.1:8787/` and under a non-root path, with other hosts blocked, and runs the checklist below. It is not part of `npm test`.
 
-A pull request preview publishes those downloads at `preview/pr-<N>/offline/` and does not put them on the live site root.
+The live site publishes that same commit's downloads at [/offline/](https://joedhiggins.github.io/ledgerline/offline/). A pull request preview publishes its own copy at `preview/pr-<N>/offline/` and does not replace the live `/offline/` folder.
 
 ### Checklist
 
@@ -86,18 +86,20 @@ GitHub Pages hosts one site per repository. The Actions deployment is that site,
 | Path | What it is | Vite `base` |
 | --- | --- | --- |
 | `/` | Build of `main` | `/ledgerline/` |
+| `/offline/` | Offline zip of that same `main` commit | none (a download page) |
 | `/preview/pr-<N>/` | Build of pull request N | `/ledgerline/preview/pr-<N>/` |
+| `/preview/pr-<N>/offline/` | Offline zip of pull request N | none (a download page) |
 
-The `pages-site` branch remembers this tree between runs, so publishing one pull request does not delete the others or the live build. Pages is still built by GitHub Actions (`actions/deploy-pages`), not by "Deploy from a branch". A commit that the Actions `GITHUB_TOKEN` pushes does not start a branch Pages build, so the workflow uploads the assembled tree and deploys that. The upload and the deploy are separate jobs: `deploy-pages` lists the `github-pages` artifact as soon as it starts, and that list can miss an artifact the same job uploaded a moment earlier. Both jobs, and the main deploy and the preview removal, stay inside one workflow concurrency group named `pages` (`cancel-in-progress: false`). A run waits for that group before it starts, then builds current `main` and reads the latest `pages-site` branch. The last run to finish is the one that is published: current `main` at `/`, and whatever previews are still open. A verify job then checks that the live root's script hash matches that main build. The site artifact keeps hidden files, including `.nojekyll`.
+The `pages-site` branch remembers this tree between runs, so publishing one pull request does not delete the others or the live build. Pages is still built by GitHub Actions (`actions/deploy-pages`), not by "Deploy from a branch". A commit that the Actions `GITHUB_TOKEN` pushes does not start a branch Pages build, so the workflow uploads the assembled tree and deploys that. The upload and the deploy are separate jobs: `deploy-pages` lists the `github-pages` artifact as soon as it starts, and that list can miss an artifact the same job uploaded a moment earlier. Both jobs, and the main deploy and the preview removal, stay inside one workflow concurrency group named `pages` (`cancel-in-progress: false`). A run waits for that group before it starts, then builds current `main` and reads the latest `pages-site` branch. The last run to finish is the one that is published: current `main` at `/`, that commit's offline downloads at `/offline/`, and whatever previews are still open. A verify job then checks that the live root's script hash matches that main build. The site artifact keeps hidden files, including `.nojekyll`.
 
 Same-repository pull requests run `.github/workflows/preview.yml`:
 
 1. Test the pull request and build it with the preview base path.
-2. After the `pages` lock is held, build current `main` with `/ledgerline/` and place that build at the root of the latest `pages-site` tree.
-3. Place the pull request build at `preview/pr-<N>/` and upload the whole tree. The next job deploys it. The verify job checks the live root, then the workflow comments on the pull request with `https://joedhiggins.github.io/ledgerline/preview/pr-<N>/`.
+2. After the `pages` lock is held, build current `main` with `/ledgerline/` and place that build at the root of the latest `pages-site` tree. When that commit has the offline build, its downloads go to `/offline/`. The pull request's own zip is not copied there.
+3. Place the pull request build at `preview/pr-<N>/`, including that pull request's offline downloads, and upload the whole tree. The next job deploys it. The verify job checks the live root, then the workflow comments on the pull request with `https://joedhiggins.github.io/ledgerline/preview/pr-<N>/`.
 4. Each later push updates that same URL. Closing the pull request deletes the folder, rebuilds current `main` into the root, and deploys that tree from the following job.
 
-A push to `main` runs `.github/workflows/pages.yml`, which rebuilds the live root, leaves any remaining previews in place, and deploys. Fork pull requests are not deployed.
+A push to `main` runs `.github/workflows/pages.yml`, which rebuilds the live root and `/offline/` from that commit, leaves any remaining previews in place, and deploys. Fork pull requests are not deployed.
 
 `VITE_BASE_PATH` overrides the Vite base. Leave it unset for a local or live build. The production Content-Security-Policy still blocks network connections. There is no backend and no third-party host.
 

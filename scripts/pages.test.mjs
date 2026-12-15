@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { assertOfflinePlacement } from './check-offline-placement.mjs';
 import { pagesBase, applySiteUpdate, previewSegment, liveScriptName } from './pages-lib.mjs';
 import { publishSite } from './publish-pages.mjs';
 import { commentBody } from './preview-comment.mjs';
@@ -191,14 +192,61 @@ test('Pages upload and deploy are separate jobs so the artifact list can catch u
   }
 });
 
-test('offline bundle is published from the preview workflow only', async () => {
+test('live deploy publishes offline and a preview cannot replace it', async () => {
   const preview = await readFile(new URL('../.github/workflows/preview.yml', import.meta.url), 'utf8');
   const pages = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.match(pages, /npm run build:offline/);
+  assert.match(pages, /stage-offline-dist\.mjs/);
+  assert.match(pages, /check-offline-placement\.mjs --site site --main-dist dist/);
+  assert.doesNotMatch(pages, /if grep -q '"build:offline"'/);
   assert.match(preview, /npm run build:offline/);
-  assert.match(preview, /dist\/offline/);
   assert.match(preview, /pack-offline\.mjs --check dist\/offline/);
-  assert.doesNotMatch(pages, /build:offline/);
-  assert.doesNotMatch(pages, /ledgerline-offline/);
+  assert.equal((preview.match(/if grep -q '"build:offline"' package\.json; then/g) ?? []).length, 2);
+  assert.match(preview, /--preview-dist preview-dist/);
+  assert.doesNotMatch(preview, /Offline bundle landed on the live root/);
+  assert.doesNotMatch(preview, /preview-dist\/offline/);
+});
+
+test('a root update keeps the main offline bundle and leaves the preview bundle in its folder', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ledgerline-offline-place-'));
+  try {
+    const site = path.join(root, 'site');
+    const mainDist = path.join(root, 'main');
+    const previewDist = path.join(root, 'preview');
+    await mkdir(site, { recursive: true });
+    for (const [dir, stamp] of [[mainDist, 'MAIN'], [previewDist, 'PULL']]) {
+      await mkdir(path.join(dir, 'offline'), { recursive: true });
+      await writeFile(path.join(dir, 'index.html'), `${stamp} app`);
+      for (const name of ['index.html', 'ledgerline-offline.zip', 'ledgerline-serve.txt']) {
+        await writeFile(path.join(dir, 'offline', name), `${stamp} ${name}`);
+      }
+    }
+    await applySiteUpdate(site, { type: 'preview', pr: 4, distDir: previewDist });
+    await applySiteUpdate(site, { type: 'root', distDir: mainDist });
+    assert.equal(await readFile(path.join(site, 'offline', 'ledgerline-offline.zip'), 'utf8'), 'MAIN ledgerline-offline.zip');
+    assert.equal(await readFile(path.join(site, 'preview', 'pr-4', 'offline', 'ledgerline-offline.zip'), 'utf8'), 'PULL ledgerline-offline.zip');
+    await assertOfflinePlacement({ siteDir: site, mainDistDir: mainDist, previewDistDir: previewDist });
+
+    const replaced = path.join(root, 'next-main');
+    await mkdir(path.join(replaced, 'offline'), { recursive: true });
+    await writeFile(path.join(replaced, 'index.html'), 'NEXT app');
+    for (const name of ['index.html', 'ledgerline-offline.zip', 'ledgerline-serve.txt']) {
+      await writeFile(path.join(replaced, 'offline', name), `NEXT ${name}`);
+    }
+    await applySiteUpdate(site, { type: 'root', distDir: replaced });
+    assert.equal(await readFile(path.join(site, 'offline', 'ledgerline-offline.zip'), 'utf8'), 'NEXT ledgerline-offline.zip');
+    assert.equal(await readFile(path.join(site, 'preview', 'pr-4', 'offline', 'ledgerline-offline.zip'), 'utf8'), 'PULL ledgerline-offline.zip');
+    await assert.rejects(
+      assertOfflinePlacement({ siteDir: site, mainDistDir: mainDist, previewDistDir: previewDist }),
+      /does not match the main build/,
+    );
+    await assert.rejects(
+      assertOfflinePlacement({ siteDir: site, mainDistDir: path.join(root, 'empty'), previewDistDir: previewDist }),
+      /landed on the live root/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('liveScriptName reads the root script from a built index', () => {
