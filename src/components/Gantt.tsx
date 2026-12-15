@@ -256,6 +256,7 @@ export function Gantt() {
     if (!scroller) return;
     event.preventDefault();
     event.stopPropagation();
+    scroller.focus({ preventScroll: true });
     setSelection(kind === 'project' ? { kind: 'project', id } : kind === 'deliverable' ? { kind: 'deliverable', id } : { kind: 'task', id });
     const baseDelta = pendingMove && pendingMove.kind === kind && pendingMove.id === id ? pendingMove.delta : 0;
     const pointerId = event.pointerId;
@@ -388,6 +389,11 @@ export function Gantt() {
         tabIndex={0}
         role="region"
         aria-label="Task order timeline"
+        onMouseDown={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('input, textarea, select')) return;
+          event.currentTarget.focus();
+        }}
         onKeyDown={onKey}
       >
         <div className="gantt-canvas" style={{ width: LABEL + timelineWidth, minHeight: HEAD + bodyHeight }}>

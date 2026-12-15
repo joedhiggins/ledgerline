@@ -25,6 +25,7 @@ export function Dialogs() {
       )}
       {dialog.type === 'confirm-clear' && <ConfirmClear />}
       {dialog.type === 'confirm-load-sample' && <ConfirmSample />}
+      {dialog.type === 'confirm-import' && <ConfirmImport />}
       {dialog.type === 'confirm-delete' && program && <ConfirmDelete />}
       {dialog.type === 'add-task-order' && program && <AddTaskOrder />}
       {dialog.type === 'add-person' && program && <AddPerson />}
@@ -74,11 +75,38 @@ function ConfirmClear() {
   );
 }
 
+function ConfirmImport() {
+  const { dialog, closeDialog, replaceProgram } = useStore();
+  if (dialog.type !== 'confirm-import') return null;
+  return (
+    <Modal title="Replace the open plan" onClose={closeDialog}>
+      <p>
+        Opening {dialog.filename} replaces the plan stored in this browser, including any drafts.
+        The file is read on this computer and is not uploaded.
+      </p>
+      <div className="dialog-actions">
+        <button type="button" onClick={closeDialog}>Cancel</button>
+        <button
+          type="button"
+          className="primary"
+          data-testid="confirm-import"
+          onClick={() => replaceProgram(dialog.program, `Loaded ${dialog.filename}. Stored only in this browser.`)}
+        >
+          Replace plan
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function ConfirmSample() {
-  const { closeDialog, loadSample } = useStore();
+  const { closeDialog, loadSample, drafts } = useStore();
   return (
     <Modal title="Load sample data" onClose={closeDialog}>
-      <p>Replace the plan in this browser with the fictional Sentinel Mesa sample? Export first if you want to keep the current plan.</p>
+      <p>
+        Replace the plan in this browser with the fictional Sentinel Mesa sample
+        {drafts.length > 0 ? ', including any drafts' : ''}? Export first if you want to keep the current plan.
+      </p>
       <div className="dialog-actions">
         <button type="button" onClick={closeDialog}>Cancel</button>
         <button type="button" className="primary" onClick={loadSample}>Load sample</button>

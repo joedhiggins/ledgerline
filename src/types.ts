@@ -1,3 +1,9 @@
+/**
+ * Plan file format is schemaVersion 2.
+ * Version 1 still loads. Import runs both steps in `src/logic/migrations`:
+ * notes and plan rules, then drafts. Version 2 may include `rules`, person
+ * `notes`, `drafts`, and `activeDraftId`. There is no version 3.
+ */
 import type { PlanRule } from './logic/plan-rules';
 import { SCHEMA_VERSION } from './logic/migrations';
 
@@ -160,11 +166,12 @@ export interface Program {
   templates: TaskTemplate[];
   taskOrders: TaskOrder[];
   presets?: ProjectPreset[];
-  /**
-   * Issue #9. Plain-text planning preferences, in list order.
-   * Isolated from later plan-file fields such as drafts and snapshots.
-   */
+  /** Plain-text planning preferences, in list order. */
   rules: PlanRule[];
+  /** Uncommitted change sets. Absent when there are none. */
+  drafts?: import('./logic/draft').PlanDraft[];
+  /** Open draft, if the user is editing one. */
+  activeDraftId?: string;
 }
 
 export type TaskOrderPatch = Partial<Omit<TaskOrder, 'id' | 'projects'>>;

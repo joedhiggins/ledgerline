@@ -76,7 +76,7 @@ function check(value, schema, root, pointer, errors) {
 }
 
 /**
- * Issue #9. The schema checks types. This checks the pairings it cannot:
+ * The schema checks types. This checks the pairings it cannot:
  * a scope kind has only its matching id, rule text is not blank, and a check
  * is the weekly load percent. Person notes are a string on the person object.
  */
@@ -107,10 +107,28 @@ export function checkPlanRuleConsistency(data, errors) {
   });
 }
 
+function checkDraftEnvelope(data, schema, errors) {
+  if (!isObject(data)) return;
+  if (data.schemaVersion === 1 && (data.drafts !== undefined || data.activeDraftId !== undefined)) {
+    errors.push('plan.drafts requires schemaVersion 2');
+  }
+  if (!Array.isArray(data.drafts)) return;
+  data.drafts.forEach((draft, index) => {
+    if (!isObject(draft) || !isObject(draft.base)) return;
+    if (draft.base.drafts !== undefined || draft.base.activeDraftId !== undefined) {
+      errors.push(`plan.drafts[${index}].base must not contain drafts`);
+      return;
+    }
+    const nested = validatePlan(draft.base, schema);
+    for (const error of nested) errors.push(error.replace(/^plan/, `plan.drafts[${index}].base`));
+  });
+}
+
 export function validatePlan(data, schema = JSON.parse(readFileSync(schemaPath, 'utf8'))) {
   const errors = [];
   check(data, schema, schema, 'plan', errors);
   checkPlanRuleConsistency(data, errors);
+  checkDraftEnvelope(data, schema, errors);
   return errors;
 }
 

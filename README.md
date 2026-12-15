@@ -127,13 +127,17 @@ A local agent that turns a schedule or a performance work statement into a plan 
 
 Dashed marks on the timeline are the dates from before the change. **Undo** restores the previous plan. Ctrl+Z does the same. Dismiss keeps the change and hides the panel.
 
+**Drafts.** New draft starts a change set on the current plan. While it is open, edits stay in the draft and the committed plan does not move. A small draft, including one date slide, opens a compact list where each change can be accepted or rejected. A larger draft opens a full compare. Apply writes the draft onto the committed plan as one undo step. Discard throws it away. Drafts are kept in local storage and in the exported JSON file.
+
+**Compare.** Compare the open plan with a draft, or with a JSON file read locally. The file does not replace the open plan. The compare lists what was added, removed, or changed, including person notes and plan rules, then the impacts: schedule shifts, dependency effects, period-of-performance overruns, hour ceilings, and each person's weekly load. Matching uses ids, then name and parent, so a re-keyed copy of the same work is not shown as a delete plus an add.
+
 **Plan.** Add task orders, projects, people, and one-off tasks. A new project can be blank or built from a template. The sample includes **Standard test event** (planning, readiness review, execution, data reduction, report writing) and **Analysis package**. The inspector edits people, task orders, projects, tasks, assignments, and dependencies (FS, SS, FF, SF, with lag). Templates are editable from the Plan list. Plan rules are a plain-text list on this view. A rule can optionally check weekly load against a percent. The text is what is stored.
 
 On the sample, dragging **Project Falcon Ridge** pushes **Kestrel Bay** execution, because that execution starts the day Falcon Ridge execution finishes. Slipping **Project Harbor Line** by 21 days pushes the data package past 30 Apr 2027 and over-allocates L. Nguyen against the Kestrel Bay report. Adding another Standard test event onto TO-1847 crosses that task order's ceiling.
 
 ## Data model
 
-One JSON document is the whole plan. The file's `schemaVersion` is `2`. A version `1` file still opens: import stores it as version `2` and adds `rules: []` when that list is missing. The rest of the plan is unchanged. Dates are `YYYY-MM-DD`. Durations and lag are calendar days. A machine-readable copy of this schema is `data/program.schema.json`. The sample file is `data/sample-program.json`. Regenerate that file with `node scripts/build-sample.mjs` if you change the builder.
+One JSON document is the whole plan. The file's `schemaVersion` is `2`. A version `1` file still opens: import stores it as version `2`, adds `rules: []` when that list is missing, and leaves drafts absent. Version 2 may include plan rules, person notes, and drafts. Dates are `YYYY-MM-DD`. Durations and lag are calendar days. A machine-readable copy of this schema is `data/program.schema.json`. The sample file is `data/sample-program.json`. Regenerate that file with `node scripts/build-sample.mjs` if you change the builder.
 
 Ids are unique across the file. A task order contains projects. A project contains tasks and deliverables. Dependencies point at a predecessor task by id and may cross projects and task orders.
 

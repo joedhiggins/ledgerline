@@ -8,7 +8,7 @@
   "required": ["schemaVersion", "id", "name", "summary", "laborCategories", "people", "templates", "taskOrders"],
   "properties": {
     "schemaVersion": {
-      "description": "Issue #9 writes 2. Version 1 remains valid and is migrated on import (rules becomes [] when absent). Person notes already existed. Later fields such as drafts should extend this enum in their own change.",
+      "description": "Current files use 2. Version 2 may include plan rules, person notes, drafts, and activeDraftId. Version 1 remains valid. Import adds rules: [] when that list is missing. A file that includes drafts must use 2.",
       "enum": [1, 2]
     },
     "id": { "type": "string", "minLength": 1 },
@@ -35,10 +35,16 @@
       "items": { "$ref": "#/$defs/preset" }
     },
     "rules": {
-      "description": "Issue #9. Plan-level plain-text preferences, in list order. Omitted on older files.",
+      "description": "Plan-level plain-text preferences, in list order. Omitted on older files.",
       "type": "array",
       "items": { "$ref": "#/$defs/planRule" }
-    }
+    },
+    "drafts": {
+      "description": "Uncommitted change sets. Omit this on version 1 files. See docs/data-schema.json.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/planDraft" }
+    },
+    "activeDraftId": { "type": "string", "minLength": 1 }
   },
   "$defs": {
     "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -266,7 +272,7 @@
       }
     },
     "planRuleScope": {
-      "description": "Issue #9. Optional. Omit the scope for a plan-wide rule. kind selects exactly one id field.",
+      "description": "Optional. Omit the scope for a plan-wide rule. kind selects exactly one id field.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
@@ -278,7 +284,7 @@
       }
     },
     "planRuleCheck": {
-      "description": "Issue #9. Optional. The only machine-readable check is weekly load percent, which reuses the people-view figure. Text remains the rule.",
+      "description": "Optional. The only machine-readable check is weekly load percent, which reuses the people-view figure. Text remains the rule.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "maxPercent"],
@@ -288,7 +294,7 @@
       }
     },
     "planRule": {
-      "description": "Issue #9. One plain-text planning preference.",
+      "description": "One plain-text planning preference.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "text"],
@@ -301,6 +307,28 @@
         },
         "scope": { "$ref": "#/$defs/planRuleScope" },
         "check": { "$ref": "#/$defs/planRuleCheck" }
+      }
+    },
+    "planDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Named change set. See docs/data-schema.json.",
+      "required": ["id", "name", "createdAt", "updatedAt", "base", "edits"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "minLength": 1 },
+        "updatedAt": { "type": "string", "minLength": 1 },
+        "base": { "type": "object" },
+        "edits": { "type": "array", "items": { "$ref": "#/$defs/draftEdit" } }
+      }
+    },
+    "draftEdit": {
+      "type": "object",
+      "required": ["id", "op"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "op": { "type": "string", "minLength": 1 }
       }
     }
   }

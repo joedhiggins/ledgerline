@@ -17,7 +17,7 @@
   ],
   "properties": {
     "schemaVersion": {
-      "description": "Issue #9 writes 2. Version 1 remains valid and is migrated on import (rules becomes [] when absent). Person notes already existed. Later fields such as drafts should extend this enum in their own change.",
+      "description": "Current files use 2. Version 2 may include plan rules, person notes, drafts, and activeDraftId. Version 1 remains valid. Import adds rules: [] when that list is missing. A file that includes drafts must use 2.",
       "enum": [1, 2]
     },
     "id": {
@@ -62,11 +62,23 @@
       }
     },
     "rules": {
-      "description": "Issue #9. Plan-level plain-text preferences, in list order. Omitted on older files.",
+      "description": "Plan-level plain-text preferences, in list order. Omitted on older files.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/planRule"
       }
+    },
+    "drafts": {
+      "description": "Uncommitted change sets. Omit this on version 1 files.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/planDraft"
+      }
+    },
+    "activeDraftId": {
+      "description": "Id of the draft open for editing.",
+      "type": "string",
+      "minLength": 1
     }
   },
   "$defs": {
@@ -656,7 +668,7 @@
       }
     },
     "planRuleScope": {
-      "description": "Issue #9. Optional. Omit the scope for a plan-wide rule. kind selects exactly one id field.",
+      "description": "Optional. Omit the scope for a plan-wide rule. kind selects exactly one id field.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
@@ -679,7 +691,7 @@
       }
     },
     "planRuleCheck": {
-      "description": "Issue #9. Optional. The only machine-readable check is weekly load percent, which reuses the people-view figure. Text remains the rule.",
+      "description": "Optional. The only machine-readable check is weekly load percent, which reuses the people-view figure. Text remains the rule.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "maxPercent"],
@@ -694,7 +706,7 @@
       }
     },
     "planRule": {
-      "description": "Issue #9. One plain-text planning preference.",
+      "description": "One plain-text planning preference.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "text"],
@@ -716,6 +728,74 @@
         },
         "check": {
           "$ref": "#/$defs/planRuleCheck"
+        }
+      }
+    },
+    "planDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A named change set on a snapshot of the committed plan. base is a plan file with no drafts. edits are structured operations; the app validates them by applying them.",
+      "required": ["id", "name", "createdAt", "updatedAt", "base", "edits"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "minLength": 1 },
+        "updatedAt": { "type": "string", "minLength": 1 },
+        "base": {
+          "type": "object",
+          "description": "Committed-plan snapshot. Same shape as a plan file, without drafts or activeDraftId. It includes plan rules and person notes."
+        },
+        "edits": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/draftEdit" }
+        }
+      }
+    },
+    "draftEdit": {
+      "type": "object",
+      "description": "One structured edit. The operation name is checked here; the app checks that the edit applies.",
+      "required": ["id", "op"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "op": {
+          "enum": [
+            "set-program-fields",
+            "upsert-labor-category",
+            "remove-labor-category",
+            "set-labor-category-fields",
+            "upsert-person",
+            "remove-person",
+            "set-person-fields",
+            "upsert-rule",
+            "remove-rule",
+            "set-rule-fields",
+            "reorder-rules",
+            "upsert-template",
+            "remove-template",
+            "upsert-preset",
+            "remove-preset",
+            "upsert-task-order",
+            "remove-task-order",
+            "set-task-order-fields",
+            "upsert-project",
+            "remove-project",
+            "set-project-fields",
+            "upsert-task",
+            "remove-task",
+            "set-task-fields",
+            "upsert-deliverable",
+            "remove-deliverable",
+            "set-deliverable-fields",
+            "reorder-labor-categories",
+            "reorder-people",
+            "reorder-rules",
+            "reorder-templates",
+            "reorder-presets",
+            "reorder-task-orders",
+            "reorder-projects",
+            "reorder-tasks",
+            "reorder-deliverables"
+          ]
         }
       }
     }
