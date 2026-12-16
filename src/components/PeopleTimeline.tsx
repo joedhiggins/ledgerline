@@ -1,3 +1,4 @@
+import { dayShading } from './dayShading';
 import { useEffect, useMemo, useState } from 'react';
 import { collapsePeople, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { cycleColor, resolveCycle } from '../logic/cycle';
@@ -69,9 +70,11 @@ export function PeopleTimeline() {
     return { start: addDays(start, -3), end: addDays(end, 7), rows };
   }, [program]);
 
+  const px = 16;
+  const shading = useMemo(() => model && dayShading(model.start, model.end, px), [model]);
+
   if (!program || !model) return null;
   const dayCount = diffDays(model.start, model.end) + 1;
-  const px = 16;
   const width = dayCount * px;
 
   const personIds = program.people.map((person) => person.id);
@@ -86,7 +89,7 @@ export function PeopleTimeline() {
         <span className="muted">Task orders packs each person's tasks into lanes. Projects and Expand all open every person.</span>
       </div>
       <div className="people-scroll">
-        <div style={{ width: LABEL + width }}>
+        <div style={{ ...shading?.style, width: LABEL + width }}>
           <div className="gantt-head">
             <div className="gantt-label">Person</div>
             <div className="gantt-time" style={{ width }}>
@@ -97,6 +100,7 @@ export function PeopleTimeline() {
                   <div key={date} className="week-band" style={{ left: index * px, top: 8 }}>{index % 7 === 0 ? formatDayMonth(date) : ''}</div>
                 );
               })}
+              {shading?.titles}
             </div>
           </div>
           {model.rows.map((row) => (
