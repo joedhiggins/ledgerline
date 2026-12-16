@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'" />
+    <title>Ledgerline offline copy</title>
+    <style>
+      body { margin: 32px auto; max-width: 40rem; color: #1a2330; font: 16px/1.5 "Segoe UI", Helvetica, sans-serif; }
+      a { color: #1a6b66; }
+      code { font-family: Consolas, ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>Ledgerline offline copy</h1>
+    <p>Download these files on a computer that can reach this page, then copy them to the computer where the board should run. That computer does not need access to this site. The page you are reading does not load anything from another host.</p>
+    <ul>
+      <li><a href="./ledgerline-offline.zip">ledgerline-offline.zip</a> contains an <code>app</code> folder and <code>ledgerline-serve.ps1</code>.</li>
+      <li><a href="./ledgerline-serve.txt">ledgerline-serve.txt</a> is the same server script as plain text. If you save it on its own, name the file <code>ledgerline-serve.ps1</code>.</li>
+    </ul>
+    <h2>Run it</h2>
+    <ol>
+      <li>Unzip <code>ledgerline-offline.zip</code>. Leave <code>app</code> next to <code>ledgerline-serve.ps1</code>.</li>
+      <li>Open PowerShell in that folder.</li>
+      <li>Run <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\ledgerline-serve.ps1</code></li>
+      <li>Open <a href="http://localhost:8787/">http://localhost:8787/</a>. Close the PowerShell window to stop the server.</li>
+    </ol>
+    <h2>Check</h2>
+    <ul>
+      <li>The timeline renders.</li>
+      <li>Editing a field and saving it sticks.</li>
+      <li>Closing the browser and opening http://localhost:8787/ again shows the same plan.</li>
+      <li>Import JSON and Export JSON round-trip a file.</li>
+      <li>Diagnostics, at the lower left, shows no errors.</li>
+    </ul>
+  </body>
+</html>
