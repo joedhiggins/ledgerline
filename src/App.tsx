@@ -21,7 +21,7 @@ import { overAllocatedPeople } from './logic/load';
 import { isSampleProgram } from './sample';
 import { StoreProvider, useStore, type ViewId } from './store';
 import { plannedHours } from './logic/tree';
-import { validateProgram } from './logic/validate';
+import { validatePlanFile } from './logic/validate';
 import './styles.css';
 
 class DiagnosticsBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -63,7 +63,8 @@ function Shell() {
   const store = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [assistant, setAssistant] = useState<'off' | 'hidden' | 'open'>('off');
+  const aiOpen = assistant === 'open';
 
   useEffect(() => {
     if (store.program) document.title = `${store.program.name} — Ledgerline`;
@@ -108,7 +109,7 @@ function Shell() {
 
   async function openFile(file: File) {
     try {
-      const parsed = validateProgram(await readJsonFile(file));
+      const parsed = validatePlanFile(await readJsonFile(file));
       const message = `Loaded ${file.name}. Stored only in this browser.`;
       if ((store.planFile?.drafts?.length ?? 0) > 0) {
         store.openDialog({ type: 'confirm-import', program: parsed, filename: file.name });
@@ -182,7 +183,7 @@ function Shell() {
           <button type="button" data-testid="export-csv" onClick={exportCsv} disabled={!store.program}>Export people CSV</button>
           <button type="button" onClick={store.undo} disabled={!store.canUndo} title="Undo (Ctrl+Z)">Undo</button>
           <button type="button" onClick={store.redo} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAiOpen((open) => !open)}>Assistant</button>
+          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
           <button type="button" className="danger" data-testid="clear-data" onClick={() => store.openDialog({ type: 'confirm-clear' })}>Clear local data</button>
         </div>
       </header>
@@ -242,7 +243,7 @@ function Shell() {
       />
       {dragging && <div className="drop-mask">Drop a Ledgerline JSON file</div>}
       {store.status && <div className="status" role="status">{store.status}</div>}
-      {aiOpen && <AiPanel onClose={() => setAiOpen(false)} />}
+      {assistant !== 'off' && <AiPanel key={store.planFile?.planId} visible={aiOpen} onClose={() => setAssistant('hidden')} />}
       <DiagnosticsPanel />
       <DraftReview />
       <CompareDialog />

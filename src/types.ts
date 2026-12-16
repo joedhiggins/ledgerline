@@ -157,6 +157,8 @@ export interface TaskTemplate {
 }
 
 export interface Program {
+  /** File identity for local assistant history. Absent on bare program snapshots. */
+  planId?: string;
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   name: string;

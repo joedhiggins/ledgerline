@@ -139,6 +139,7 @@ export async function runToolLoop(options: {
         stream: false,
       }));
     } catch (error) {
+      if (shouldStop()) return { messages, turns: turn - 1, stop: 'stopped' };
       const message = error instanceof Error ? error.message : 'The model request failed.';
       options.onStatus?.(message);
       return { messages, turns: turn - 1, stop: 'error', error: message };

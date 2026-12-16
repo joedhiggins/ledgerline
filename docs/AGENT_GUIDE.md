@@ -8,7 +8,7 @@ For building a baseline from a schedule or a performance work statement, editing
 
 ## Read an export
 
-The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, plan rules, and any drafts. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Version 2 may include `rules`, person `notes`, `drafts`, and `activeDraftId`. Extra properties are rejected.
+The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, plan rules, and any drafts. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Version 2 may include `rules`, person `notes`, `drafts`, and `activeDraftId`. Preserve the optional top-level `planId` when editing a file. The board assigns one when missing. Extra properties are rejected.
 
 People may include `hourlyRate`, `dailyCapacityHours`, and `notes`. `hourlyRate` is the fully burdened rate ($/h). Older files have only `weeklyCapacityHours`. When `dailyCapacityHours` is missing, the board uses the weekly capacity divided by five. A people CSV names that rate `rate` and also accepts `burdened_rate`. `notes` is optional plain text for availability, travel limits, skills, and similar. The people CSV may include a `notes` column. On import, notes change only when that column is present and the cell is not empty. Roster export always includes the column.
 

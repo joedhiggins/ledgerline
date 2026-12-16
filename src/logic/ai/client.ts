@@ -88,9 +88,10 @@ export function preferredModel(models: string[], current: string, userPicked: bo
   return models[0] ?? MOCK_MODEL_ID;
 }
 
-export async function completeWithProxy(request: LoopRequest): Promise<ChatMessage> {
+export async function completeWithProxy(request: LoopRequest, signal?: AbortSignal): Promise<ChatMessage> {
   const response = await fetch('/api/chat', {
     method: 'POST',
+    signal,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
   });

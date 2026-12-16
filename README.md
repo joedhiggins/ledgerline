@@ -63,6 +63,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\ledgerline-serve.ps1
 
 Open http://localhost:8787/ . Static files accept GET and HEAD on that address only. The server does not need an administrator account or a URL reservation. Close the PowerShell window to stop it.
 
+Each plan has a `planId` in its version 2 JSON. Opening an older file assigns one. Export that file once to keep the ID on future imports. Assistant history and the last-turn snapshot stay in this browser, keyed by that ID. Copies with the same ID share history. Remove `planId` from a copy before importing it to start a separate conversation.
+
+Hide keeps a request running. Stop cancels the request and leaves completed draft edits available for review. Editing the plan during a request stops further assistant writes. Edits between requests are included in the next context update.
+
 The planning assistant is hidden until you open it. It proposes a draft; applying still takes a click in the review. On this served copy, `GET /api/models` and `POST /api/chat` stay on localhost and the script adds the model API key. Set `GENAI_API_KEY` before you start the script, or enter the key when prompted. The key stays in that PowerShell process. It is not written to disk, not shown in the browser, and not logged. With no key, the assistant says it is not configured and the board still works. The public site has no proxy. Its assistant panel explains that, and Mock mode runs a scripted tool loop so a draft can be reviewed there.
 
 `ledgerline-serve.txt` is the same script with a `.txt` name, for a browser that will not download a `.ps1` file. Save it as `ledgerline-serve.ps1`. Do not leave the name as `ledgerline-serve.ps1.txt`.

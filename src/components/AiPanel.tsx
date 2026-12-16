@@ -3,12 +3,13 @@ import { readSnapshot, reviewPrompt, saveSnapshot, sessionFromFile, sinceLastTur
 import { logDiagnostic } from '../diagnostics';
 import { completeWithProxy, loadModels, preferredModel, previewAssistantNote, usesModelProxy, DEFAULT_MODEL } from '../logic/ai/client';
 import { MAX_TOOL_TURNS, runToolLoop, type ChatMessage } from '../logic/ai/loop';
+import { modelHistory } from '../logic/ai/history';
 import { MOCK_MODEL_ID, mockAssistant } from '../logic/ai/mock';
 import { systemPrompt } from '../logic/ai/prompt';
 import { executeTool, sessionWorking, TOOLS, type AiSession } from '../logic/ai/tools';
 import { useStore } from '../store';
 
-const STORAGE_KEY = 'ledgerline.ai.messages.v1';
+const historyKey = (planId: string) => 'ledgerline.ai.messages.v2.' + planId;
 
 function preference(key: string, fallback: number) {
   try {
@@ -18,9 +19,10 @@ function preference(key: string, fallback: number) {
   }
 }
 
-function loadHistory(): ChatMessage[] {
+function loadHistory(planId?: string): ChatMessage[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!planId) return [];
+    const raw = localStorage.getItem(historyKey(planId));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -30,15 +32,15 @@ function loadHistory(): ChatMessage[] {
   }
 }
 
-function saveHistory(messages: ChatMessage[]): void {
-  const clipped = messages.slice(-40).map((message) => {
+function saveHistory(planId: string, messages: ChatMessage[]): void {
+  const clipped = modelHistory(messages, 200).map((message) => {
     if (message.role === 'tool' && typeof message.content === 'string' && message.content.length > 4000) {
       return { ...message, content: `${message.content.slice(0, 4000)}...` };
     }
     return message;
   });
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clipped));
+    localStorage.setItem(historyKey(planId), JSON.stringify(clipped));
   } catch {
     logDiagnostic('Could not store the assistant conversation in this browser.', 'error');
   }
@@ -64,11 +66,11 @@ function argHint(args: unknown): string {
     .join(', ');
 }
 
-export function AiPanel({ onClose }: { onClose: () => void }) {
+export function AiPanel({ onClose, visible }: { visible: boolean; onClose: () => void }) {
   const store = useStore();
   const storeRef = useRef(store);
   storeRef.current = store;
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadHistory());
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadHistory(store.planFile?.planId));
   const [prompt, setPrompt] = useState('Slide the first project by 3 days');
   const [model, setModel] = useState(MOCK_MODEL_ID);
   const [models, setModels] = useState<string[]>([]);
@@ -93,7 +95,15 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     }
     return () => { root.style.removeProperty('--assistant-width'); };
   }, [width, maxTurns]);
-  const stopRef = useRef(false);
+  const active = useRef<{ controller: AbortController; revision: number } | null>(null);
+  useEffect(() => () => {
+    active.current?.controller.abort();
+    active.current = null;
+  }, []);
+  useEffect(() => {
+    const run = active.current;
+    if (run && !store.isCurrentRevision(run.revision)) run.controller.abort();
+  }, [store]);
   const userPicked = useRef(false);
   const sessionRef = useRef<AiSession | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -119,13 +129,13 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [messages, activity, statusLine]);
+  }, [messages, activity, statusLine, visible]);
 
   async function send(resume = false) {
     const text = prompt.trim();
     const file = store.planFile;
-    if ((!resume && !text) || running) return;
-    if (!file) {
+    if ((!resume && !text) || running || active.current) return;
+    if (!file?.planId) {
       setError('Load a plan before asking the assistant.');
       return;
     }
@@ -133,12 +143,15 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     const requestState = batch.current;
     setCapped(false);
     sessionRef.current = sessionFromFile(file);
-    stopRef.current = false;
+    const run = { controller: new AbortController(), revision: store.revision };
+    active.current = run;
+    const stale = () => !store.isCurrentRevision(run.revision);
     setError('');
     setActivity([]);
     const history = messages.filter((message) => message.role !== 'system');
-    const visible = resume ? history : [...history, { role: 'user', userText: text, content: sinceLastTurn(readSnapshot(), file) + text }];
-    setMessages(visible);
+    const changes = sinceLastTurn(readSnapshot(file.planId), file);
+    const conversation = resume ? history : [...history, { role: 'user', userText: text, content: changes + text }];
+    setMessages(conversation);
     if (!resume) setPrompt('');
     setRunning(true);
     const result = await runToolLoop({
@@ -150,31 +163,41 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         return reviewPrompt(sessionRef.current);
       },
       messages: [
-        { role: 'system', content: systemPrompt(sessionWorking(sessionRef.current)) },
-        ...visible,
+        { role: 'system', content: systemPrompt(sessionWorking(sessionRef.current)) + (resume && changes ? `\n${changes}` : '') },
+        ...modelHistory(conversation),
       ],
       tools: TOOLS,
-      shouldStop: () => stopRef.current,
+      shouldStop: () => run.controller.signal.aborted || stale(),
       onStatus: setStatusLine,
-      complete: (request) => (request.model === MOCK_MODEL_ID ? Promise.resolve(mockAssistant(request.messages)) : completeWithProxy(request)),
+      complete: (request) => (request.model === MOCK_MODEL_ID ? Promise.resolve(mockAssistant(request.messages)) : completeWithProxy(request, run.controller.signal)),
       execute: (name, args) => {
         const current = sessionRef.current;
         if (!current) return JSON.stringify({ ok: false, error: 'No plan is open.' });
         const outcome = executeTool(current, name, args);
+        if (outcome.changed && outcome.draft) {
+          const revision = store.saveAiDraft(outcome.draft, run.revision);
+          if (revision === null) throw new Error('Plan changed during request.');
+          run.revision = revision;
+        }
         sessionRef.current = { committed: current.committed, draft: outcome.draft };
         if (outcome.changed) requestState.changed = true;
-        if (outcome.changed && outcome.draft) storeRef.current.saveAiDraft(outcome.draft);
         const hint = argHint(args);
         setActivity((items) => [...items, `${name}${hint ? ` · ${hint}` : ''} · ${toolBrief(outcome.content)}`].slice(-12));
         return outcome.content;
       },
     });
+    if (active.current !== run) return;
+    active.current = null;
+    setRunning(false);
+    if (stale()) {
+      setStatusLine('The plan changed during this request. I stopped to preserve your edits. Send again to continue.');
+      return;
+    }
     const next = result.messages.filter((message) => message.role !== 'system');
     setMessages(next);
-    saveHistory(next);
-    saveSnapshot(sessionRef.current);
+    saveHistory(file.planId, next);
+    saveSnapshot(file.planId, sessionRef.current);
     setCapped(result.stop === 'cap');
-    setRunning(false);
     if (result.stop === 'error') {
       const message = result.error ?? 'The assistant stopped on an error.';
       setError(message);
@@ -190,6 +213,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (result.stop !== 'cap' && draftNow && draftNow.edits.length > 0) storeRef.current.reviewDraft(draftNow.id);
   }
 
+  if (!visible) return null;
   return (
     <aside className="ai-panel" data-testid="ai-panel" aria-label="Planning assistant">
       <div className="ai-resize" title="Resize assistant"
@@ -254,7 +278,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         <button type="button" className="primary" data-testid="ai-send" disabled={running || !prompt.trim()} onClick={() => void send()}>
           Send
         </button>
-        <button type="button" data-testid="ai-stop" disabled={!running} onClick={() => { stopRef.current = true; setStatusLine('Stopping…'); }}>
+        <button type="button" data-testid="ai-stop" disabled={!running} onClick={() => { active.current?.controller.abort(); setStatusLine('Stopping…'); }}>
           Stop
         </button>
         <button
@@ -265,8 +289,10 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
             setMessages([]);
             setActivity([]);
             setCapped(false);
-            saveSnapshot(null);
-            saveHistory([]);
+            if (store.planFile?.planId) {
+              saveSnapshot(store.planFile.planId, null);
+              saveHistory(store.planFile.planId, []);
+            }
           }}
         >
           Clear chat

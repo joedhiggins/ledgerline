@@ -1,3 +1,4 @@
+import { uid } from './logic/format';
 import { recordDecision } from './logic/ai/context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { draftConfirmReasons } from './logic/ai/confirm';
@@ -124,13 +125,15 @@ interface StoreValue {
   /** Replace a draft's edits with a validated change set. For a programmatic caller. */
   setDraftEdits: (draftId: string, edits: DraftEdit[]) => void;
   /** Store an assistant draft. Does not change the committed plan. */
-  saveAiDraft: (draft: PlanDraft) => void;
+  isCurrentRevision: (expected: number) => boolean;
+  saveAiDraft: (draft: PlanDraft, expected: number) => number | null;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [file, setFile] = useState<Program | null>(null);
+  const revisionRef = useRef(0);
   const [revision, setRevision] = useState(0);
   const [ready, setReady] = useState(false);
   const [past, setPast] = useState<Program[]>([]);
@@ -150,8 +153,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pastRef = useRef<Program[]>([]);
   const futureRef = useRef<Program[]>([]);
   const program = useMemo(() => (file ? viewProgram(file) : null), [file]);
-  fileRef.current = file;
-  workingRef.current = program;
   pendingRef.current = pendingMove;
 
   const rememberHistory = useCallback((nextPast: Program[], nextFuture: Program[]) => {
@@ -162,10 +163,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const publish = useCallback((next: Program | null) => {
+    // Draft materialization returns bare programs. Keep identity on the outer file.
+    if (next && !next.planId) next = { ...next, planId: fileRef.current?.planId ?? uid('plan') };
     fileRef.current = next;
     workingRef.current = next ? viewProgram(next) : null;
     setFile(next);
-    setRevision((value) => value + 1);
+    setRevision(++revisionRef.current);
   }, []);
 
   const checkpoint = useCallback(() => {
@@ -388,14 +391,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undo,
       redo,
       loadSample: () => {
-        publish(structuredClone(sampleProgram));
+        publish({ ...structuredClone(sampleProgram), planId: uid('plan') });
         resetHistory();
         setView('gantt');
         setStatus('Loaded the fictional Sentinel Mesa sample. It is stored only in this browser.');
         setDialog({ type: 'none' });
       },
       replaceProgram: (next, message) => {
-        publish(next);
+        publish(next.planId ? next : { ...next, planId: uid('plan') });
         resetHistory();
         setStatus(message);
         setDialog({ type: 'none' });
@@ -466,7 +469,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!draft) return;
-        recordDecision(id, 'discarded');
+        if (current?.planId) recordDecision(current.planId, id, 'discarded');
         replaceDraft(id, null, `Discarded ${draft.name}.`);
         setReviewDraftId((open) => (open === id ? null : open));
         setCompareView(null);
@@ -558,7 +561,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
-        recordDecision(draft.id, 'accepted');
+        if (current?.planId) recordDecision(current.planId, draft.id, 'accepted');
         writeFile(planFile(applied.program, drafts, null), `Applied ${draft.name}.`);
         setReviewDraftId(null);
         setCompareView(null);
@@ -577,7 +580,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
-        recordDecision(draft.id, 'accepted');
+        if (current?.planId) recordDecision(current.planId, draft.id, 'accepted');
         writeFile(planFile(view.right, drafts, null), `Applied ${draft.name} onto the current plan.`);
         setReviewDraftId(null);
         setCompareView(null);
@@ -599,7 +602,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return;
         }
         const drafts = current.drafts!.map((item) => (item.id === draftId ? result.draft : item));
-        recordDecision(draftId, 'accepted', editIds);
+        if (current?.planId) recordDecision(current.planId, draftId, 'accepted', editIds);
         writeFile(planFile(result.committed, drafts, current.activeDraftId), 'Accepted the change into the committed plan.');
         setImpact(null);
       },
@@ -607,7 +610,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!draft) return;
-        recordDecision(draftId, 'rejected', editIds);
+        if (current?.planId) recordDecision(current.planId, draftId, 'rejected', editIds);
         replaceDraft(draftId, rejectDraftChanges(draft, editIds), 'Rejected the change.');
         setImpact(null);
       },
@@ -666,13 +669,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         replaceDraft(draftId, next.draft, 'Updated the draft.');
       },
-      saveAiDraft: (draft) => {
+      isCurrentRevision: (expected) => revisionRef.current === expected,
+      saveAiDraft: (draft, expected) => {
         const current = fileRef.current;
-        if (!current) return;
+        if (!current || revisionRef.current !== expected) return null;
         const drafts = (current.drafts ?? []).some((item) => item.id === draft.id)
           ? current.drafts!.map((item) => (item.id === draft.id ? draft : item))
           : [...(current.drafts ?? []), draft];
         writeFile(planFile(stripPlanEnvelope(current), drafts, draft.id), null);
+        return revisionRef.current;
       },
     }),
     [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, status, undo, view, writeFile],
