@@ -39,7 +39,9 @@ function currentTurn(messages: ChatMessage[]): ChatMessage[] {
 export function mockAssistant(messages: ChatMessage[]): ChatMessage {
   const turn = currentTurn(messages);
   const user = [...turn].reverse().find((message) => message.role === 'user');
-  const text = typeof user?.content === 'string' ? user.content : '';
+  const content = typeof user?.content === 'string' ? user.content : '';
+  const text = content.startsWith('[Since your last turn]') ? content.slice(content.indexOf('\n\n') + 2) : content;
+  if (text.startsWith('Check the draft, fix problems')) return { role: 'assistant', content: 'Draft validation is ready. Review the proposed changes before applying.' };
   const wantsSlide = /slide|shift|move/i.test(text);
   const dayMatch = text.match(/(-?\d+)\s*day/i);
   const parsedDays = dayMatch ? Number(dayMatch[1]) : 3;

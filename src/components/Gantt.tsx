@@ -1,14 +1,15 @@
+import { timelineChanges } from './DraftTimeline';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { assignLanes, laneLabelBox, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
-import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
+import { CYCLE_SHADES, taskColor, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
 import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom, timelineWheelPreventsPageZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
 import { applyMove } from '../logic/move';
-import { categoryColor, personName, plannedHours } from '../logic/tree';
+import { personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
-import type { Program, Project, Task, TaskOrder } from '../types';
+import type { Deliverable, Program, Project, Task, TaskOrder } from '../types';
 
 const LABEL = 300;
 const HEAD = 52;
@@ -127,7 +128,10 @@ function monthEnd(iso: string): string {
 }
 
 export function Gantt() {
-  const { program, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const { program, activeDraft, planFile, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const [showDraft, setShowDraft] = useState(true);
+  const base = activeDraft && showDraft ? planFile : null;
+  const changes = useMemo(() => base && program ? timelineChanges(base, program) : null, [base, program]);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [query, setQuery] = useState('');
   const [pxPerDay, setPxPerDay] = useState(8);
@@ -200,7 +204,12 @@ export function Gantt() {
     return tops;
   }, [rowMetrics]);
   const bodyHeight = rowTops.length === 0 ? 0 : rowTops[rowTops.length - 1]! + rowMetrics[rowMetrics.length - 1]!.height;
-  const bounds = useMemo(() => (shown ? boundsOf(shown) : boundsOf(program!)), [shown, program]);
+  const bounds = useMemo(() => {
+    const range = boundsOf(shown ?? program!);
+    if (!base) return range;
+    const old = boundsOf(base);
+    return { start: minIso([range.start, old.start])!, end: maxIso([range.end, old.end])! };
+  }, [shown, program, base]);
   const dayCount = Math.max(1, diffDays(bounds.start, bounds.end) + 1);
   const timelineWidth = dayCount * pxPerDay;
 
@@ -375,6 +384,8 @@ export function Gantt() {
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Filter the timeline"
         />
+        {activeDraft && <label><input type="checkbox" checked={showDraft}
+          onChange={(event) => setShowDraft(event.target.checked)} /> Draft outlines</label>}
         <div className="zoom">
           <button type="button" onClick={() => setPxPerDay((value) => Math.max(MIN_PX_PER_DAY, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
           <button type="button" onClick={() => setPxPerDay((value) => Math.min(MAX_PX_PER_DAY, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
@@ -491,17 +502,19 @@ export function Gantt() {
                   {row.kind === 'task' && row.task && (
                     <TaskBars
                       task={row.task}
-                      color={categoryColor(program, row.task.laborCategoryId)}
+                      color={taskColor(row.task)}
                       pxPerDay={pxPerDay}
                       origin={bounds.start}
                       moved={moved.has(row.task.id)}
                       conflict={conflictTasks.has(row.task.id)}
-                      ghostStart={ghostStart(original, shown, row.task.id, impact, showPrevious, preview)}
+                      previous={preview ? undefined : changes?.get(row.task.id)?.old}
+                      ghostStart={activeDraft && !preview ? null : ghostStart(original, shown, row.task.id, impact, showPrevious, preview)}
                       onDrag={(event) => beginDrag(event, 'task', row.task!.id)}
                     />
                   )}
                   {row.kind === 'milestones' && row.project && row.project.deliverables.map((deliverable, index) => {
-                    const ghost = ghostDeliverable(original, deliverable.id, impact, showPrevious, preview);
+                    const old = changes?.get(deliverable.id)?.old;
+                    const ghost = activeDraft && !preview ? old && 'date' in old && old.date : ghostDeliverable(original, deliverable.id, impact, showPrevious, preview);
                     return (
                       <span key={deliverable.id}>
                         {ghost && ghost !== deliverable.date && (
@@ -835,7 +848,8 @@ function TaskBars({
   origin,
   moved,
   conflict,
-  ghostStart: ghost,
+  previous,
+  ghostStart: dragStart,
   onDrag,
 }: {
   task: Task;
@@ -844,9 +858,12 @@ function TaskBars({
   origin: string;
   moved: boolean;
   conflict: boolean;
+  previous?: Task | Deliverable;
   ghostStart: string | null;
   onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
+  const prior = previous && 'start' in previous ? previous : undefined;
+  const ghost = prior?.start ?? dragStart;
   const left = diffDays(origin, task.start) * pxPerDay;
   const width = Math.max(pxPerDay, task.durationDays * pxPerDay);
   return (
@@ -854,7 +871,7 @@ function TaskBars({
       {ghost && (
         <i
           className="bar ghost"
-          style={{ left: diffDays(origin, ghost) * pxPerDay, width: Math.max(pxPerDay, task.durationDays * pxPerDay) }}
+          style={{ left: diffDays(origin, ghost) * pxPerDay, width: Math.max(pxPerDay, (prior ?? task).durationDays * pxPerDay) }}
         />
       )}
       <button

@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
+import { readSnapshot, reviewPrompt, saveSnapshot, sessionFromFile, sinceLastTurn } from '../logic/ai/context';
 import { logDiagnostic } from '../diagnostics';
 import { completeWithProxy, loadModels, preferredModel, previewAssistantNote, usesModelProxy, DEFAULT_MODEL } from '../logic/ai/client';
 import { MAX_TOOL_TURNS, runToolLoop, type ChatMessage } from '../logic/ai/loop';
 import { MOCK_MODEL_ID, mockAssistant } from '../logic/ai/mock';
 import { systemPrompt } from '../logic/ai/prompt';
 import { executeTool, sessionWorking, TOOLS, type AiSession } from '../logic/ai/tools';
-import { stripPlanEnvelope } from '../logic/draft';
 import { useStore } from '../store';
 
 const STORAGE_KEY = 'ledgerline.ai.messages.v1';
+
+function preference(key: string, fallback: number) {
+  try {
+    return Number(localStorage.getItem('ledgerline.ai.' + key)) || fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function loadHistory(): ChatMessage[] {
   try {
@@ -69,6 +77,22 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
+  const [width, setWidth] = useState(() => preference('width', 360));
+  const [limit, setLimit] = useState(() => String(preference('turns', MAX_TOOL_TURNS)));
+  const maxTurns = Math.min(60, Math.max(1, Math.round(Number(limit) || 1)));
+  const [capped, setCapped] = useState(false);
+  const batch = useRef({ maxTurns, model, changed: false, reviewed: false });
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--assistant-width', width + 'px');
+    try {
+      localStorage.setItem('ledgerline.ai.width', String(width));
+      localStorage.setItem('ledgerline.ai.turns', String(maxTurns));
+    } catch {
+      // Preferences are optional.
+    }
+    return () => { root.style.removeProperty('--assistant-width'); };
+  }, [width, maxTurns]);
   const stopRef = useRef(false);
   const userPicked = useRef(false);
   const sessionRef = useRef<AiSession | null>(null);
@@ -97,41 +121,48 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [messages, activity, statusLine]);
 
-  async function send() {
+  async function send(resume = false) {
     const text = prompt.trim();
     const file = store.planFile;
-    if (!text || running) return;
+    if ((!resume && !text) || running) return;
     if (!file) {
       setError('Load a plan before asking the assistant.');
       return;
     }
-    const committed = stripPlanEnvelope(file);
-    const active = file.activeDraftId ? file.drafts?.find((item) => item.id === file.activeDraftId) ?? null : null;
-    sessionRef.current = { committed, draft: active };
+    if (!resume) batch.current = { maxTurns, model, changed: false, reviewed: false };
+    const requestState = batch.current;
+    setCapped(false);
+    sessionRef.current = sessionFromFile(file);
     stopRef.current = false;
     setError('');
     setActivity([]);
     const history = messages.filter((message) => message.role !== 'system');
-    const visible = [...history, { role: 'user', content: text }];
+    const visible = resume ? history : [...history, { role: 'user', userText: text, content: sinceLastTurn(readSnapshot(), file) + text }];
     setMessages(visible);
-    setPrompt('');
+    if (!resume) setPrompt('');
     setRunning(true);
     const result = await runToolLoop({
-      model,
+      model: requestState.model,
+      maxTurns: requestState.maxTurns,
+      review: () => {
+        if (!requestState.changed || requestState.reviewed || !sessionRef.current) return;
+        requestState.reviewed = true;
+        return reviewPrompt(sessionRef.current);
+      },
       messages: [
         { role: 'system', content: systemPrompt(sessionWorking(sessionRef.current)) },
-        ...history,
-        { role: 'user', content: text },
+        ...visible,
       ],
       tools: TOOLS,
       shouldStop: () => stopRef.current,
       onStatus: setStatusLine,
-      complete: (request) => (model === MOCK_MODEL_ID ? Promise.resolve(mockAssistant(request.messages)) : completeWithProxy(request)),
+      complete: (request) => (request.model === MOCK_MODEL_ID ? Promise.resolve(mockAssistant(request.messages)) : completeWithProxy(request)),
       execute: (name, args) => {
         const current = sessionRef.current;
         if (!current) return JSON.stringify({ ok: false, error: 'No plan is open.' });
         const outcome = executeTool(current, name, args);
         sessionRef.current = { committed: current.committed, draft: outcome.draft };
+        if (outcome.changed) requestState.changed = true;
         if (outcome.changed && outcome.draft) storeRef.current.saveAiDraft(outcome.draft);
         const hint = argHint(args);
         setActivity((items) => [...items, `${name}${hint ? ` · ${hint}` : ''} · ${toolBrief(outcome.content)}`].slice(-12));
@@ -141,24 +172,34 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     const next = result.messages.filter((message) => message.role !== 'system');
     setMessages(next);
     saveHistory(next);
+    saveSnapshot(sessionRef.current);
+    setCapped(result.stop === 'cap');
     setRunning(false);
     if (result.stop === 'error') {
       const message = result.error ?? 'The assistant stopped on an error.';
       setError(message);
       setStatusLine(message);
     } else if (result.stop === 'cap') {
-      const message = `Stopped after ${MAX_TOOL_TURNS} tool turns. Review the draft.`;
+      const message = `Stopped after ${requestState.maxTurns} turns.`;
       setStatusLine(message);
       logDiagnostic(message, 'info');
     } else if (result.stop === 'stopped') {
       setStatusLine('Stopped. Review any draft the assistant already proposed.');
     }
     const draftNow = sessionRef.current?.draft;
-    if (draftNow && draftNow.edits.length > 0) storeRef.current.reviewDraft(draftNow.id);
+    if (result.stop !== 'cap' && draftNow && draftNow.edits.length > 0) storeRef.current.reviewDraft(draftNow.id);
   }
 
   return (
     <aside className="ai-panel" data-testid="ai-panel" aria-label="Planning assistant">
+      <div className="ai-resize" title="Resize assistant"
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            setWidth(Math.round(Math.max(280, Math.min(window.innerWidth * 0.6, window.innerWidth - event.clientX))));
+          }
+        }}
+      />
       <header>
         <strong>Assistant</strong>
         <button type="button" onClick={onClose}>Hide</button>
@@ -181,6 +222,8 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
           ))}
         </select>
       </label>
+      <label>Max turns <input type="number" min={1} max={60} value={limit}
+        onChange={(event) => setLimit(event.target.value)} onBlur={() => setLimit(String(maxTurns))} /></label>
       <div className="ai-log" ref={scroller} data-testid="ai-messages">
         {messages.length === 0 && <p className="muted">Ask for a summary or a date slide. The reply stays in this browser.</p>}
         {messages.map((message, index) => (
@@ -207,6 +250,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         }}
       />
       <div className="row-actions">
+        {capped && <button type="button" onClick={() => void send(true)}>Continue</button>}
         <button type="button" className="primary" data-testid="ai-send" disabled={running || !prompt.trim()} onClick={() => void send()}>
           Send
         </button>
@@ -215,10 +259,13 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         </button>
         <button
           type="button"
+          disabled={running}
           data-testid="ai-clear"
           onClick={() => {
             setMessages([]);
             setActivity([]);
+            setCapped(false);
+            saveSnapshot(null);
             saveHistory([]);
           }}
         >
@@ -243,6 +290,14 @@ function MessageView({ message }: { message: ChatMessage }) {
       </div>
     );
   }
-  if (message.role !== 'user' && message.role !== 'assistant') return null;
+  if (message.role === 'user') {
+    const content = message.content ?? '';
+    if (message.appReview || (!message.userText && content.startsWith('Check the draft, fix problems with tools if needed, then summarize for user approval.\nvalidate_plan:'))) {
+      return <small className="muted">App: asked the assistant to check the draft</small>;
+    }
+    const text = message.userText ?? content.replace(/^\[Since your last turn\]\n[\s\S]*?\n\n/, '');
+    return <p className="ai-msg user">{text}</p>;
+  }
+  if (message.role !== 'assistant') return null;
   return <p className={`ai-msg ${message.role}`}>{typeof message.content === 'string' ? message.content : ''}</p>;
 }

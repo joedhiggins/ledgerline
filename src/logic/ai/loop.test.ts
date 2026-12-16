@@ -8,7 +8,7 @@ import { mockAssistant } from './mock';
 import { executeTool, TOOLS, type AiSession } from './tools';
 
 describe('assistant tool loop', () => {
-  it('stops after 8 turns when the model keeps calling tools', async () => {
+  it('stops after 20 turns when the model keeps calling tools', async () => {
     let calls = 0;
     const result = await runToolLoop({
       model: 'test',

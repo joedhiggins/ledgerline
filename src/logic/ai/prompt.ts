@@ -1,3 +1,4 @@
+import { WORKDAY_RULE } from '../cycle';
 import type { Program } from '../../types';
 
 function clip(text: string, max: number): string {
@@ -16,6 +17,7 @@ export function systemPrompt(program: Program): string {
     .filter((person) => person.notes && person.notes.trim())
     .map((person) => `- ${person.name} (${person.id}): ${clip(person.notes ?? '', 400)}`);
   return [
+    WORKDAY_RULE,
     'You are the Ledgerline planning assistant.',
     'Propose changes only by calling tools. You never apply a draft. The person reviews every change and decides what to keep.',
     'Read the plan with the tools before editing it. Use the ids the tools return. Do not invent ids.',

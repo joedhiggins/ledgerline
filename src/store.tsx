@@ -1,3 +1,4 @@
+import { recordDecision } from './logic/ai/context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { draftConfirmReasons } from './logic/ai/confirm';
 import { logDiagnostic } from './diagnostics';
@@ -465,6 +466,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!draft) return;
+        recordDecision(id, 'discarded');
         replaceDraft(id, null, `Discarded ${draft.name}.`);
         setReviewDraftId((open) => (open === id ? null : open));
         setCompareView(null);
@@ -556,6 +558,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
+        recordDecision(draft.id, 'accepted');
         writeFile(planFile(applied.program, drafts, null), `Applied ${draft.name}.`);
         setReviewDraftId(null);
         setCompareView(null);
@@ -574,6 +577,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
+        recordDecision(draft.id, 'accepted');
         writeFile(planFile(view.right, drafts, null), `Applied ${draft.name} onto the current plan.`);
         setReviewDraftId(null);
         setCompareView(null);
@@ -595,6 +599,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return;
         }
         const drafts = current.drafts!.map((item) => (item.id === draftId ? result.draft : item));
+        recordDecision(draftId, 'accepted', editIds);
         writeFile(planFile(result.committed, drafts, current.activeDraftId), 'Accepted the change into the committed plan.');
         setImpact(null);
       },
@@ -602,6 +607,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!draft) return;
+        recordDecision(draftId, 'rejected', editIds);
         replaceDraft(draftId, rejectDraftChanges(draft, editIds), 'Rejected the change.');
         setImpact(null);
       },

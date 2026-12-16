@@ -1,3 +1,4 @@
+import { DraftTimeline } from './DraftTimeline';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans, groupChanges, type PlanChange } from '../logic/compare';
@@ -50,7 +51,11 @@ export function CompareDialog() {
       <div className="compare-grid">
         <section>
           <h3>Changes</h3>
-          {groups.length === 0 ? <p className="muted">The two plans match.</p> : <ChangeGroups groups={groups} />}
+          {draft ? (
+            <DraftTimeline base={view.left} draft={view.right}>
+              <ChangeGroups groups={groups} />
+            </DraftTimeline>
+          ) : groups.length === 0 ? <p className="muted">The two plans match.</p> : <ChangeGroups groups={groups} />}
         </section>
         <section>
           <h3>Schedule shifts</h3>

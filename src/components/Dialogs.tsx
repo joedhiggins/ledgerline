@@ -1,3 +1,4 @@
+import { autoHours, resolveCycle } from '../logic/cycle';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { todayIso } from '../logic/dates';
 import { suggestCode, uid } from '../logic/format';
@@ -340,8 +341,9 @@ function AddTask({ projectId }: { projectId: string }) {
   const [name, setName] = useState('One-off task');
   const [start, setStart] = useState(project?.popStart ?? todayIso());
   const [durationDays, setDurationDays] = useState(5);
-  const [hours, setHours] = useState(40);
+  const [explicitHours, setHours] = useState<number>();
   const [cycle, setCycle] = useState<TaskCycle | undefined>(undefined);
+  const hours = explicitHours ?? autoHours(start, durationDays, resolveCycle({ name, cycle })).hours;
   const [laborCategoryId, setLaborCategoryId] = useState(program?.laborCategories[0]?.id ?? '');
   const [personId, setPersonId] = useState('');
   if (!program || !project) return null;

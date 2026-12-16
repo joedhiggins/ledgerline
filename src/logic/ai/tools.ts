@@ -9,7 +9,7 @@ import {
   withDraftEdits,
   type PlanDraft,
 } from '../draft';
-import { isTaskCycle } from '../cycle';
+import { autoHours, resolveCycle, isTaskCycle, WORKDAY_RULE } from '../cycle';
 import { taskOrderFigures } from '../funds';
 import { uid } from '../format';
 import { analyzeImpact, type ImpactReport } from '../impact';
@@ -45,7 +45,7 @@ import { loadRuleFindings, type PlanRule, type PlanRuleLoadCheck, type PlanRuleS
 import { projectFromPreset } from '../presets';
 import { allTasks, findDeliverable, findPerson, findProject, findTask, findTaskOrder, plannedHours as sumHours } from '../tree';
 import { validateProgram } from '../validate';
-import type { Assignment, Deliverable, Dependency, DependencyType, Person, Program, Task, TaskCycle, TaskOrderFunds } from '../../types';
+import type { Assignment, Deliverable, Dependency, DependencyType, Person, Program, Task, TaskOrderFunds } from '../../types';
 import { draftConfirmReasons } from './confirm';
 import type { ToolDefinition } from './loop';
 
@@ -163,7 +163,7 @@ export const TOOLS: ToolDefinition[] = [
     laborCategoryId: str('Labor category id.'),
     cycle: str('Optional cycle.'),
     notes: str('Optional note.'),
-  }, ['projectId', 'name', 'start', 'durationDays', 'hours', 'laborCategoryId']),
+  }, ['projectId', 'name', 'start', 'durationDays']),
   fn('remove_task', 'Remove a task. Writes a draft.', { taskId: str('Task id.') }, ['taskId']),
   fn('add_deliverable', 'Add a deliverable. Writes a draft.', {
     projectId: str('Project id.'),
@@ -555,6 +555,7 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
       return read({
         id: working.id,
         name: working.name,
+        workdayRule: WORKDAY_RULE,
         summary: clip(working.summary, 280),
         taskOrders: working.taskOrders.length,
         projects: working.taskOrders.reduce((sum, taskOrder) => sum + taskOrder.projects.length, 0),
@@ -840,7 +841,7 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
         patch.hours = hours;
       }
       const category = text(args, 'laborCategoryId');
-      if (category) patch.laborCategoryId = category;
+      if (category || args.laborCategoryId === '') patch.laborCategoryId = category ?? '';
       if (args.cycle !== undefined) {
         if (args.cycle === '' || args.cycle === null) patch.cycle = undefined;
         else if (typeof args.cycle === 'string' && isTaskCycle(args.cycle)) patch.cycle = args.cycle;
@@ -870,23 +871,23 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
       const start = text(args, 'start');
       const duration = numberOf(args, 'durationDays');
       const hours = numberOf(args, 'hours');
-      const laborCategoryId = text(args, 'laborCategoryId');
+      const laborCategoryId = args.laborCategoryId === undefined ? working.laborCategories[0]?.id ?? '' : text(args, 'laborCategoryId') ?? '';
       if (!projectId || !findProject(working, projectId)) return fail(session, 'Project was not found.');
-      if (!name || !start || !isIsoDate(start) || duration === null || duration < 1 || hours === null || hours < 0 || !laborCategoryId) {
-        return fail(session, 'name, start, durationDays, hours, and laborCategoryId are required.');
+      if (!name || !start || !isIsoDate(start) || duration === null || duration < 1 || (args.hours !== undefined && (hours === null || hours < 0))) {
+        return fail(session, 'Provide name, start, positive durationDays and optional nonnegative hours.');
       }
-      const cycle = text(args, 'cycle');
-      if (cycle && !isTaskCycle(cycle)) return fail(session, 'cycle must be planning, reporting, execution, or other.');
+      const requested = text(args, 'cycle');
+      const cycle = requested && isTaskCycle(requested) ? requested : undefined;
       const task: Task = {
         id: uid('task'),
         name,
         laborCategoryId,
         start,
         durationDays: Math.round(duration),
-        hours,
+        hours: hours ?? autoHours(start, Math.round(duration), resolveCycle({ name, cycle })).hours,
         assignments: [],
         dependencies: [],
-        ...(cycle && isTaskCycle(cycle) ? { cycle: cycle as TaskCycle } : {}),
+        ...(cycle ? { cycle } : {}),
         ...(text(args, 'notes') ? { notes: text(args, 'notes')! } : {}),
       };
       return commitMutation(session, addTask(working, projectId, task), 'Project was not found.');

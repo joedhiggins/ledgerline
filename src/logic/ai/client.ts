@@ -1,6 +1,6 @@
 import { buildInfo } from '../../build-info';
 import { logDiagnostic } from '../../diagnostics';
-import type { ChatMessage, LoopRequest } from './loop';
+import { normalizeAssistant, type ChatMessage, type LoopRequest } from './loop';
 import { MOCK_MODEL_ID } from './mock';
 
 export const DEFAULT_MODEL = 'gemini-4-neon-withtools';
@@ -107,12 +107,5 @@ export async function completeWithProxy(request: LoopRequest): Promise<ChatMessa
     logDiagnostic('Assistant request failed. The server did not return JSON.', 'error');
     throw new Error('The server did not return JSON.');
   }
-  const message = parsed && typeof parsed === 'object'
-    ? (parsed as { choices?: { message?: ChatMessage }[] }).choices?.[0]?.message
-    : undefined;
-  if (!message || typeof message !== 'object') {
-    logDiagnostic('Assistant request failed. The model returned no message.', 'error');
-    throw new Error('The model returned no message.');
-  }
-  return message;
+  return normalizeAssistant(parsed);
 }
