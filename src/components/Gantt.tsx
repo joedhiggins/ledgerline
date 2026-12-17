@@ -1,3 +1,5 @@
+import { useLayout } from './LayoutContext';
+import { Splitter } from './Splitter';
 import { printScale } from '../logic/print';
 import { dayShading } from './dayShading';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -12,7 +14,7 @@ import { categoryColor, personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
 import type { Program, Project, Task, TaskOrder } from '../types';
 
-const LABEL = 300;
+
 const HEAD = 52;
 
 interface Row {
@@ -129,6 +131,7 @@ function monthEnd(iso: string): string {
 }
 
 export function Gantt() {
+  const { layout: { labelWidth } } = useLayout();
   const { program, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [query, setQuery] = useState('');
@@ -282,7 +285,7 @@ export function Gantt() {
 
   function fit() {
     const scroller = scrollRef.current;
-    const width = Math.max(480, (scroller?.clientWidth ?? 1100) - LABEL - 24);
+    const width = Math.max(480, (scroller?.clientWidth ?? 1100) - labelWidth - 24);
     setPxPerDay(Math.max(MIN_PX_PER_DAY, Math.min(MAX_PX_PER_DAY, Math.round((width / dayCount) * 10) / 10)));
   }
 
@@ -387,7 +390,7 @@ export function Gantt() {
   }
 
   return (
-    <div className="gantt">
+    <div className="gantt" style={{ "--label": `${labelWidth}px` } as React.CSSProperties}>
       <div className="toolbar">
         <input
           type="search"
@@ -427,14 +430,14 @@ export function Gantt() {
         aria-label="Task order timeline"
         onMouseDown={(event) => {
           const target = event.target as HTMLElement;
-          if (target.closest('input, textarea, select')) return;
+          if (target.closest('input, textarea, select, [role=separator]')) return;
           event.currentTarget.focus();
         }}
         onKeyDown={onKey}
       >
-        <div className="gantt-canvas" style={{ ...shading?.style, width: LABEL + timelineWidth, minHeight: HEAD + bodyHeight }}>
-          <div className="gantt-head" style={{ width: LABEL + timelineWidth }}>
-            <div className="gantt-label">Task order / project / task</div>
+        <div className="gantt-canvas" style={{ ...shading?.style, width: labelWidth + timelineWidth, minHeight: HEAD + bodyHeight }}>
+          <div className="gantt-head" style={{ width: labelWidth + timelineWidth }}>
+            <div className="gantt-label">Task order / project / task<Splitter field="labelWidth" /></div>
             <div className="gantt-time" style={{ width: timelineWidth }}>
               {months.map((month) => (
                 <div key={month.label + month.x} className="month-band" style={{ left: month.x, width: month.width }}>{month.label}</div>
@@ -542,7 +545,7 @@ export function Gantt() {
               </div>
             );
           })}
-          <svg className="deps" style={{ left: LABEL, top: HEAD, width: timelineWidth, height: bodyHeight }} aria-hidden="true">
+          <svg className="deps" style={{ left: labelWidth, top: HEAD, width: timelineWidth, height: bodyHeight }} aria-hidden="true">
             <defs>
               <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
                 <path d="M0,0 L7,3 L0,6 Z" fill="#8b97a3" />
@@ -553,7 +556,7 @@ export function Gantt() {
             ))}
           </svg>
           {showToday && (
-            <div className="today-line" style={{ left: LABEL + todayX }}>
+            <div className="today-line" style={{ left: labelWidth + todayX }}>
               <span>Today</span>
             </div>
           )}
@@ -673,6 +676,7 @@ function ProjectBar({
             data-testid={`lane-task-${segment.id}`}
             data-cycle={segment.cycle}
             style={{ left: left + segment.left, width: segment.width, top: laneTop(lane), height: LANE_PITCH - 4, background: segment.color }}
+            aria-label={segment.name}
             title={`${segment.name} · ${segment.cycle}`}
             onClick={() => onSelectTask(segment.id)}
           >
@@ -732,6 +736,7 @@ function OrderSummary({
             className={`bar lane-bar project-summary ${selectedId === item.project.id ? 'moved' : ''}`}
             data-testid={`lane-project-${item.project.id}`}
             style={{ left, width, top: laneTop(lane), height: LANE_PITCH - 4 }}
+            aria-label={item.project.name}
             title={item.project.name}
             onClick={() => onSelectProject(item.project.id)}
           >
@@ -752,6 +757,7 @@ function OrderSummary({
             type="button"
             className="diamond lane-diamond"
             style={{ left: diffDays(origin, deliverable.date) * pxPerDay + pxPerDay / 2, top: laneTop(lane) + 2 }}
+            aria-label={deliverable.name}
             title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
             onClick={() => onSelectDeliverable(deliverable.id)}
           />

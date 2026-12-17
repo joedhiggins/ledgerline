@@ -1,3 +1,4 @@
+import { useLayout } from './LayoutContext';
 import { useEffect, useRef, useState } from 'react';
 import { diffDays, isIsoDate } from '../logic/dates';
 import { dailyCapacityHours } from '../logic/people';
@@ -28,12 +29,14 @@ import type { DependencyType, Program, TemplateStep } from '../types';
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
 
 export function Inspector() {
+  const { layout, update } = useLayout();
   const store = useStore();
   const program = store.program;
   if (!program) return null;
   const selection = store.selection;
   return (
-    <aside className="inspector" aria-label="Editor">
+    <aside className="inspector" aria-label="Editor" hidden={!layout.inspectorOpen} style={{ width: layout.inspectorWidth }}>
+      <button className="ghost collapse" aria-label="Hide inspector" onClick={() => update({ inspectorOpen: false })}>»</button>
       {!selection && <ProgramForm program={program} />}
       {selection?.kind === 'task-order' && <OrderForm program={program} id={selection.id} />}
       {selection?.kind === 'project' && <ProjectForm program={program} id={selection.id} />}

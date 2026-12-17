@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { comparePlans, groupChanges, type PlanChange } from '../logic/compare';
 import { formatShort } from '../logic/dates';
 import { formatMoney } from '../logic/funds';
@@ -15,10 +15,11 @@ export function CompareDialog() {
     [view],
   );
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
     el.showModal();
+    return () => el.close();
   }, [view]);
   if (!view || !comparison) return null;
   const groups = groupChanges(comparison.changes);
@@ -29,7 +30,7 @@ export function CompareDialog() {
       className="modal compare-modal"
       data-testid="compare-dialog"
       aria-labelledby="compare-title"
-      onClose={store.closeCompare}
+      onCancel={store.closeCompare}
     >
       <h2 id="compare-title">{view.title}</h2>
       {view.note && <p>{view.note}</p>}
@@ -107,13 +108,13 @@ export function CompareDialog() {
         <button type="button" data-testid="close-compare" onClick={store.closeCompare}>Close</button>
         {view.draftId && !view.pendingApply && (
           <>
-            <button type="button" onClick={() => store.discardDraft(view.draftId!)}>Discard draft</button>
+            <button type="button" className="danger" onClick={() => store.discardDraft(view.draftId!)}>Discard draft</button>
             <button type="button" className="primary" onClick={store.applyActiveDraft}>Apply draft</button>
           </>
         )}
         {view.pendingApply && (
           <button type="button" className="primary" data-testid="apply-draft-confirm" onClick={store.confirmApplyDraft}>
-            Apply onto current plan
+            Apply draft
           </button>
         )}
       </div>

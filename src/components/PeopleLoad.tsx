@@ -44,7 +44,7 @@ export function PeopleLoad() {
   return (
     <div className="people">
       <div className="toolbar">
-        <span className="muted">Hours spread across weekdays. Red is over 100% of that person's weekly capacity.</span>
+        <span className="muted">Hours spread across weekdays. An exclamation mark means over 100% of that person's weekly capacity.</span>
         <span className="spacer" />
         <div className="legend">
           <span><i className="swatch" style={{ background: '#b7ddd7' }} /> Within capacity</span>
