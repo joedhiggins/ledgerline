@@ -64,7 +64,7 @@ export interface TaskOrderFunds {
   fundedFee: number;
   invoiced: number;
   incurredNotBilled: number;
-  /** Sunday before the status report. Forecast starts the next day. */
+  /** Baseline date. Forecast starts the next day. */
   asOf: string;
 }
 

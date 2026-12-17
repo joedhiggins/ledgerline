@@ -1,6 +1,6 @@
-import { addDays, eachDate, isWeekend, parseIso, taskEnd } from './dates';
+import { addDays, eachDate, isWeekend, isIsoDate, parseIso, taskEnd } from './dates';
 import { dailyCapacityHours, personRate } from './people';
-import type { Program, Task, TaskOrder } from '../types';
+import type { Program, Task, TaskOrder, TaskOrderFunds } from '../types';
 
 export interface FundsInput {
   fundedCost: number;
@@ -41,7 +41,7 @@ export function fundsFigures(input: FundsInput): FundsFigures {
     fundedExecuted: ratio(input.invoiced + input.incurredNotBilled),
     forecast: input.forecast,
     fundedForecasted: ratio(input.invoiced + input.incurredNotBilled + input.forecast),
-    projected: balance - input.forecast,
+    projected: input.fundedCost - (input.invoiced + input.incurredNotBilled) - input.forecast,
   };
 }
 
@@ -141,4 +141,45 @@ export function fundsDeltas(before: Program, after: Program): FundsDelta[] {
 
 export function dailyOverload(hours: number, person: { dailyCapacityHours?: number; weeklyCapacityHours: number }): boolean {
   return hours > dailyCapacityHours(person) + 0.05;
+}
+
+export function baselineFigures(program: Program, taskOrder: TaskOrder) {
+  const figures = taskOrderFigures(program, taskOrder);
+  const spendable = figures.fundedCost;
+  const expended = figures.invoiced + figures.incurredNotBilled;
+  const forecastAfter = figures.forecast;
+  return {
+    ceiling: figures.total,
+    fee: figures.fundedFee,
+    spendable,
+    expended,
+    asOf: taskOrder.funds?.asOf,
+    forecastAfter,
+    remaining: spendable - expended,
+    projected: figures.projected,
+    pctExpended: spendable ? expended / spendable : 0,
+    pctForecast: spendable ? (expended + forecastAfter) / spendable : 0,
+  };
+}
+
+export type FundsEdit = { ceiling?: number; fee?: number; expended?: number; asOf?: string };
+
+export function applyFundsEdit(funds: TaskOrderFunds | undefined, edit: FundsEdit, defaultAsOf: string): TaskOrderFunds {
+  const next = funds ? { ...funds } : {
+    fundedCost: 0, fundedFee: 0, invoiced: 0, incurredNotBilled: 0, asOf: defaultAsOf,
+  };
+  const ceiling = next.fundedCost + next.fundedFee;
+  if (edit.fee !== undefined && Number.isFinite(edit.fee)) {
+    next.fundedFee = edit.fee;
+    next.fundedCost = ceiling - edit.fee;
+  }
+  if (edit.ceiling !== undefined && Number.isFinite(edit.ceiling)) {
+    next.fundedCost = edit.ceiling - next.fundedFee;
+  }
+  if (edit.expended !== undefined && Number.isFinite(edit.expended)) {
+    next.invoiced = edit.expended;
+    next.incurredNotBilled = 0;
+  }
+  if (edit.asOf && isIsoDate(edit.asOf)) next.asOf = edit.asOf;
+  return next;
 }
