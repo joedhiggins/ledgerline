@@ -5,7 +5,11 @@
 
 .DESCRIPTION
   Put this script next to the app folder from the offline zip and run it.
-  The server accepts GET and HEAD on localhost port 8787 only.
+  Static files accept GET and HEAD on localhost port 8787 only.
+  GET /api/models and POST /api/chat forward to the model API when a key is
+  available. The key stays in this process. It is not written to disk, not
+  sent to the browser, and not logged. With no key those routes report that
+  AI is not configured, and the board still loads.
   It does not need administrator rights or a URL reservation.
   Close the window, or press Ctrl+C, to stop.
 
@@ -17,9 +21,18 @@ param()
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+} catch {
+    # Newer runtimes already negotiate TLS.
+}
 
 $script:Prefix = 'http://localhost:8787/'
 $script:Stopping = $false
+$script:ApiKey = $null
+$script:ChatBusy = $false
+$script:ModelBase = 'https://api.genai.mil/v1'
 
 function Get-MimeType([string]$FullPath) {
     $extension = [System.IO.Path]::GetExtension($FullPath)
@@ -100,6 +113,11 @@ function Convert-Text([string]$Text) {
     return ,$utf8.GetBytes($Text)
 }
 
+# Windows PowerShell 5.1 stops ConvertTo-Json at depth 2 unless this is set.
+function ConvertTo-DeepJson($Value) {
+    return (ConvertTo-Json -InputObject $Value -Depth 20 -Compress)
+}
+
 function Write-Bytes($Response, [int]$Status, [byte[]]$Body, [string]$ContentType, [bool]$IncludeBody) {
     $Response.StatusCode = $Status
     $Response.ContentType = $ContentType
@@ -113,9 +131,209 @@ function Write-Bytes($Response, [int]$Status, [byte[]]$Body, [string]$ContentTyp
     }
 }
 
+function Write-Json($Response, [int]$Status, [string]$Json, [bool]$IncludeBody) {
+    Write-Bytes $Response $Status (Convert-Text $Json) 'application/json; charset=utf-8' $IncludeBody
+}
+
 function Test-LocalHost([string]$HostName) {
     return $HostName -eq 'localhost' -or $HostName -eq '127.0.0.1' -or $HostName -eq '::1' -or $HostName -eq '[::1]'
 }
+
+function Initialize-ApiKey {
+    $script:ApiKey = $null
+    if ($env:GENAI_API_KEY) {
+        $script:ApiKey = $env:GENAI_API_KEY
+        [Console]::Out.WriteLine('Using the model API key from the environment. It stays in this process.')
+        return
+    }
+    $interactive = $false
+    try {
+        $interactive = -not [Console]::IsInputRedirected
+    } catch {
+        $interactive = $true
+    }
+    if (-not $interactive) {
+        [Console]::Out.WriteLine('No model API key. The assistant will show that AI is not configured.')
+        return
+    }
+    try {
+        $secKey = Read-Host 'Model API key (press Enter to run without the assistant)' -AsSecureString
+        if ($null -eq $secKey -or $secKey.Length -eq 0) {
+            [Console]::Out.WriteLine('No model API key. The assistant will show that AI is not configured.')
+            return
+        }
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey)
+        try {
+            $script:ApiKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+        if ([string]::IsNullOrWhiteSpace($script:ApiKey)) {
+            $script:ApiKey = $null
+            [Console]::Out.WriteLine('No model API key. The assistant will show that AI is not configured.')
+        } else {
+            [Console]::Out.WriteLine('Model API key is held in memory for this process only.')
+        }
+    } catch {
+        $script:ApiKey = $null
+        [Console]::Out.WriteLine('No model API key. The assistant will show that AI is not configured.')
+    }
+}
+
+function Read-RequestText($Request) {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $reader = New-Object System.IO.StreamReader($Request.InputStream, $utf8)
+    try {
+        return $reader.ReadToEnd()
+    } finally {
+        $reader.Close()
+    }
+}
+
+function Get-ErrorDetail($ErrorRecord) {
+    $detail = $ErrorRecord.Exception.Message
+    if ($ErrorRecord.ErrorDetails -and $ErrorRecord.ErrorDetails.Message) {
+        $detail = [string]$ErrorRecord.ErrorDetails.Message
+    }
+    $response = $null
+    try { $response = $ErrorRecord.Exception.Response } catch { $response = $null }
+    if ($null -ne $response) {
+        try {
+            $stream = $response.GetResponseStream()
+            if ($null -ne $stream) {
+                $sr = New-Object System.IO.StreamReader($stream)
+                $body = $sr.ReadToEnd()
+                $sr.Close()
+                if (-not [string]::IsNullOrWhiteSpace($body)) {
+                    $detail = $body
+                }
+            }
+        } catch {
+            # Keep the message already captured.
+        }
+    }
+    return $detail
+}
+
+function Get-ErrorStatus($ErrorRecord) {
+    $status = 502
+    try {
+        $response = $ErrorRecord.Exception.Response
+        if ($null -ne $response) {
+            $status = [int]$response.StatusCode
+        }
+    } catch {
+        $status = 502
+    }
+    if ($status -lt 400 -or $status -gt 599) { $status = 502 }
+    return $status
+}
+
+function Invoke-ModelApi([string]$Endpoint, [string]$Method, [byte[]]$Body) {
+    $params = @{
+        Uri = ($script:ModelBase + $Endpoint)
+        Method = $Method
+        Headers = @{
+            Authorization = ('Bearer ' + $script:ApiKey)
+            Accept = 'application/json'
+        }
+        UseBasicParsing = $true
+        TimeoutSec = 120
+    }
+    if ($null -ne $Body) {
+        $params.Body = $Body
+        $params.ContentType = 'application/json; charset=utf-8'
+    }
+    try {
+        $res = Invoke-WebRequest @params
+        return @{ Ok = $true; Status = [int]$res.StatusCode; Text = [string]$res.Content }
+    } catch {
+        return @{ Ok = $false; Status = (Get-ErrorStatus $_); Text = (Get-ErrorDetail $_) }
+    }
+}
+
+function Write-ApiResult($Response, $Result, [bool]$IncludeBody) {
+    $text = [string]$Result.Text
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        $text = ConvertTo-DeepJson @{ error = 'The model API returned an empty body.' }
+    }
+    Write-Json $Response ([int]$Result.Status) $text $IncludeBody
+}
+
+function Invoke-ApiRoute($Request, $Response, [string]$Method) {
+    $path = $Request.Url.AbsolutePath
+    $includeBody = $Method -ne 'HEAD'
+    [Console]::Out.WriteLine(('{0} {1}' -f $Method, $path))
+    if ([string]::IsNullOrWhiteSpace($script:ApiKey)) {
+        $missing = ConvertTo-DeepJson @{ error = 'AI not configured' }
+        Write-Json $Response 503 $missing $includeBody
+        return
+    }
+    if ($path -eq '/api/models') {
+        if ($Method -ne 'GET' -and $Method -ne 'HEAD') {
+            $Response.Headers.Add('Allow', 'GET, HEAD')
+            Write-Json $Response 405 (ConvertTo-DeepJson @{ error = 'Method not allowed' }) $true
+            return
+        }
+        $result = Invoke-ModelApi '/models' 'GET' $null
+        Write-ApiResult $Response $result $includeBody
+        return
+    }
+    if ($path -eq '/api/chat') {
+        if ($Method -ne 'POST') {
+            $Response.Headers.Add('Allow', 'POST')
+            Write-Json $Response 405 (ConvertTo-DeepJson @{ error = 'Method not allowed' }) $true
+            return
+        }
+        if ($script:ChatBusy) {
+            Write-Json $Response 429 (ConvertTo-DeepJson @{ error = 'A model request is already running.' }) $true
+            return
+        }
+        $raw = Read-RequestText $Request
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            Write-Json $Response 400 (ConvertTo-DeepJson @{ error = 'The request body was empty.' }) $true
+            return
+        }
+        if ($raw.Length -gt 1500000) {
+            Write-Json $Response 413 (ConvertTo-DeepJson @{ error = 'The request body is too large.' }) $true
+            return
+        }
+        $parsed = $null
+        try {
+            $parsed = $raw | ConvertFrom-Json
+        } catch {
+            Write-Json $Response 400 (ConvertTo-DeepJson @{ error = 'The request body was not JSON.' }) $true
+            return
+        }
+        $streamSet = $false
+        $streamValue = $null
+        foreach ($prop in @($parsed.PSObject.Properties)) {
+            if ($prop.Name -eq 'stream') {
+                $streamSet = $true
+                $streamValue = $prop.Value
+            }
+        }
+        if (-not $streamSet -or ($streamValue -ne $false)) {
+            Write-Json $Response 400 (ConvertTo-DeepJson @{ error = 'stream must be false.' }) $true
+            return
+        }
+        $script:ChatBusy = $true
+        try {
+            # Forward the browser's UTF-8 JSON as-is. Rebuilding it here would
+            # unwrap one-element arrays on Windows PowerShell 5.1. Bodies this
+            # script creates use ConvertTo-Json -Depth 20 instead.
+            $utf8 = New-Object System.Text.UTF8Encoding $false
+            $result = Invoke-ModelApi '/chat/completions' 'POST' ($utf8.GetBytes($raw))
+            Write-ApiResult $Response $result $true
+        } finally {
+            $script:ChatBusy = $false
+        }
+        return
+    }
+    Write-Json $Response 404 (ConvertTo-DeepJson @{ error = 'Not found' }) $includeBody
+}
+
+Initialize-ApiKey
 
 $script:RootFull = Get-AppRoot
 $script:Listener = New-Object System.Net.HttpListener
@@ -170,13 +388,16 @@ try {
         try {
             $request = $context.Request
             $method = $request.HttpMethod
+            $path = $request.Url.AbsolutePath
             if (-not (Test-LocalHost $request.Url.Host) -or $request.Url.Port -ne 8787) {
                 Write-Bytes $response 403 (Convert-Text 'Forbidden') 'text/plain; charset=utf-8' $true
+            } elseif ($path -eq '/api/models' -or $path -eq '/api/chat') {
+                Invoke-ApiRoute $request $response $method
             } elseif ($method -ne 'GET' -and $method -ne 'HEAD') {
                 $response.Headers.Add('Allow', 'GET, HEAD')
                 Write-Bytes $response 405 (Convert-Text 'Method not allowed') 'text/plain; charset=utf-8' $true
             } else {
-                $file = Resolve-RequestFile $script:RootFull $request.Url.AbsolutePath
+                $file = Resolve-RequestFile $script:RootFull $path
                 $includeBody = $method -eq 'GET'
                 if ($null -eq $file) {
                     Write-Bytes $response 404 (Convert-Text 'Not found') 'text/plain; charset=utf-8' $includeBody
