@@ -9,6 +9,7 @@ import { plannedHours } from './tree';
 
 export const severities = ['Contractual limits', 'Capacity warnings', 'Planning preferences'] as const;
 export interface Issue {
+  key: string;
   severity: typeof severities[number];
   selection: Selection;
   view: ViewId;
@@ -20,7 +21,7 @@ export function buildIssues(program: Program): Issue[] {
   const [contract, capacity, preference] = severities;
   const issues = new Map<string, Issue>();
   function add(key: string, severity: Issue['severity'], view: ViewId, selection: Selection, date: string, text: string) {
-    if (!issues.has(key)) issues.set(key, { severity, view, selection, date, text });
+    if (!issues.has(key)) issues.set(key, { key, severity, view, selection, date, text });
   }
   // An empty schedule makes every existing breach visible to the impact checks.
   const report = analyzeImpact({ ...program, taskOrders: [] }, program, '', new Set(), new Map(), true, []);

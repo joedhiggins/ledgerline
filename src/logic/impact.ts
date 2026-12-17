@@ -1,7 +1,7 @@
 import { taskEnd } from './dates';
-import { fundsDeltas, type FundsDelta } from './funds';
+import { forecastCost, fundsDeltas, type FundsDelta } from './funds';
 import { loadPercent, personWeekLoads, timelineWeeks } from './load';
-import { findDeliverable, findTask, plannedHours } from './tree';
+import { allTasks, findDeliverable, findTask, plannedHours } from './tree';
 import type { Program, Task } from '../types';
 
 export interface MovedTask {
@@ -85,6 +85,8 @@ export interface ResolvedLoad {
 }
 
 export interface ImpactReport {
+  hoursDelta: number;
+  costDelta: number;
   action: string;
   moves: MovedTask[];
   deliverableMoves: MovedDeliverable[];
@@ -417,5 +419,8 @@ export function analyzeImpact(
   };
   warnings.sort((a, b) => rank[a.kind] - rank[b.kind]);
 
-  return { action, moves, deliverableMoves, warnings, resolved, funds: fundsDeltas(before, after), stable };
+  const cost = (plan: Program) => plan.taskOrders.reduce((sum, order) => sum + forecastCost(plan, order), 0);
+  const hoursDelta = plannedHours(allTasks(after)) - plannedHours(allTasks(before));
+  const costDelta = cost(after) - cost(before);
+  return { hoursDelta, costDelta, action, moves, deliverableMoves, warnings, resolved, funds: fundsDeltas(before, after), stable };
 }

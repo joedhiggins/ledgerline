@@ -107,13 +107,13 @@ export function CompareDialog() {
           )}
         </section>
       </div>
-      <DraftConfirmControl draft={draft} confirmed={confirmed} onConfirmed={setConfirmed} />
+      <DraftConfirmControl draft={view.pendingApply ? draft : null} confirmed={confirmed} onConfirmed={setConfirmed} />
       <div className="dialog-actions">
         <button type="button" data-testid="close-compare" onClick={store.closeCompare}>Close</button>
         {view.draftId && !view.pendingApply && (
           <>
             <button type="button" data-testid="discard-draft-compare" onClick={() => store.discardDraft(view.draftId!)}>Discard draft</button>
-            <button type="button" className="primary" data-testid="apply-draft-compare" disabled={blocked || store.activeDraft?.id !== view.draftId} onClick={() => store.applyActiveDraft({ confirmed: true })}>Apply draft</button>
+            <button type="button" className="primary" data-testid="compare-review" onClick={() => store.reviewDraft(view.draftId!)}>Review changes</button>
           </>
         )}
         {view.pendingApply && (

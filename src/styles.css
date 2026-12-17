@@ -164,6 +164,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   background: white;
 }
 .draft-switch { display: inline-flex; gap: 6px; align-items: center; }
+.draft-switch select { max-width: 220px; }
+.review-summary { background: var(--brass-soft); padding: 10px; border-radius: 4px; }
+.review-summary p, .review-summary details { margin: 6px 0; }
 .compare-modal { width: min(980px, calc(100vw - 32px)); max-height: min(860px, calc(100vh - 48px)); }
 .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .compare-scroll { max-height: 420px; overflow: auto; }

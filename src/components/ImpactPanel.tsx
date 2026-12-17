@@ -7,7 +7,7 @@ import { useStore } from '../store';
 
 export function ImpactPanel() {
   const { layout } = useLayout();
-  const { impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
+  const { activeDraft, impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
   if (!impact && !pendingMove) return null;
   const conflicts = impact?.warnings ?? [];
   return (
@@ -25,6 +25,7 @@ export function ImpactPanel() {
         </label>
         {pendingMove ? (
           <>
+            {activeDraft && <small>Kept automatically on your next action</small>}
             <button type="button" className="primary" data-testid="confirm-move" onClick={confirmMove}>Confirm</button>
             <button type="button" data-testid="cancel-move" onClick={cancelMove}>Cancel</button>
           </>
@@ -70,6 +71,7 @@ export function ImpactPanel() {
       )}
       {impact && <div className="impact-grid">
         <div>
+          <p>Change · {impact.hoursDelta} h · {formatMoney(impact.costDelta)} forecast cost · {impact.warnings.filter(w => w.kind === 'over-allocation' && w.introduced).length} new overloads · {impact.resolved.length} cleared</p>
           <h3>Conflicts</h3>
           {conflicts.length === 0 ? (
             <p className="muted">Nothing falls outside a period of performance, no ceiling was crossed, and nobody newly went over 100%.</p>

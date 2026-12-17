@@ -92,7 +92,7 @@ export function Inspector() {
         </>
       )}
       <div hidden={tab !== 'Draft Review'}>
-        <DraftReview onClose={() => show('Details')} />
+        {tab === 'Draft Review' && <DraftReview onClose={() => show('Details')} />}
       </div>
       <div hidden={tab !== 'Compare'}>
         <button className="expand" onClick={() => setMode(expanded ? 'normal' : 'expanded')}>

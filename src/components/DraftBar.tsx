@@ -1,3 +1,4 @@
+import { collapsedChangeCount } from '../logic/draft';
 import { useEffect, useState } from 'react';
 import { readJsonFile } from '../logic/download';
 import { validateProgram } from '../logic/validate';
@@ -10,8 +11,9 @@ export function DraftBar() {
   useEffect(() => {
     setRenaming(active?.name ?? '');
   }, [active?.id, active?.name]);
-  if (!store.program || (!active && !store.drafts.length)) return null;
+  if (!store.program) return null;
 
+  const count = active ? collapsedChangeCount(active) : 0;
   return (
     <div className={active ? 'draftbar active' : 'draftbar'} data-testid="draft-bar">
       {active ? (
@@ -31,13 +33,14 @@ export function DraftBar() {
               if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
             }}
           />
-          <span className="muted">{store.draftStale ? 'Committed plan changed since this draft started.' : 'Committed plan is unchanged.'}</span>
-          <button type="button" data-testid="review-draft" onClick={() => store.reviewDraft(active.id)}>Review</button>
+          <button type="button" data-testid="rename-draft" onClick={() => document.querySelector<HTMLInputElement>('[data-testid="draft-name"]')?.select()}>Rename</button>
+          <span data-testid="draft-change-count">{count} {count === 1 ? 'change' : 'changes'}</span>
+          {store.draftStale && <span className="conflict">Committed plan changed</span>}
+          <button type="button" className="primary" data-testid="review-draft" onClick={() => store.reviewDraft(active.id)}>Review changes</button>
           <button type="button" data-testid="compare-draft" onClick={() => store.openDraftCompare(active.id)}>Compare</button>
-          <button type="button" className="primary" data-testid="apply-draft" onClick={() => store.applyActiveDraft()}>Apply</button>
           <button type="button" className="danger" data-testid="discard-draft" onClick={() => store.discardDraft(active.id)}>Discard</button>
         </>
-      ) : null}
+      ) : <strong data-testid="committed-label">Editing committed plan</strong>}
       {store.drafts.length > 0 && (
         <label className="draft-switch">
           Open
