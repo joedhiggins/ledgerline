@@ -1,5 +1,5 @@
 import { DraftTimeline } from './DraftTimeline';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans } from '../logic/compare';
 import { draftConfirmReasons } from '../logic/ai/confirm';
@@ -22,10 +22,11 @@ export function DraftReview() {
   useEffect(() => {
     setConfirmed(false);
   }, [draft?.id, draft?.updatedAt]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
     el.showModal();
+    return () => el.close();
   }, [draft]);
   if (!draft || !committed || !working) return null;
   const stale = draftIsStale(draft, committed);
@@ -39,7 +40,7 @@ export function DraftReview() {
       className="modal compare-modal"
       data-testid="draft-review"
       aria-labelledby="draft-review-title"
-      onClose={store.closeReview}
+      onCancel={store.closeReview}
     >
       <h2 id="draft-review-title">Review {draft.name}</h2>
       <p className="muted">

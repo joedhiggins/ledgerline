@@ -1,14 +1,18 @@
+import { useLayout } from './LayoutContext';
+import { Splitter } from './Splitter';
 import { formatShort } from '../logic/dates';
 import { formatMoney } from '../logic/funds';
 import { warningText } from '../logic/messages';
 import { useStore } from '../store';
 
 export function ImpactPanel() {
+  const { layout } = useLayout();
   const { impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
   if (!impact && !pendingMove) return null;
   const conflicts = impact?.warnings ?? [];
   return (
-    <section className="impact" data-testid="impact-panel" aria-live="polite">
+    <section style={{ height: layout.impactHeight }} className="impact" data-testid="impact-panel" aria-live="polite">
+      <Splitter field="impactHeight" />
       <div className="impact-head">
         <h2>Impact{impact ? ` · ${impact.action}` : ''}</h2>
         <span className="muted">

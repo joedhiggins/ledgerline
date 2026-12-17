@@ -38,6 +38,7 @@ export type Selection =
   | { kind: 'template'; id: string };
 
 export type DialogState =
+  | { type: 'confirm-new-plan' | 'shortcuts' | 'storage' | 'diagnostics' }
   | { type: 'none' }
   | { type: 'add-project'; taskOrderId?: string }
   | { type: 'add-task-order' }
@@ -87,6 +88,8 @@ interface StoreValue {
   dismissImpact: () => void;
   showPrevious: boolean;
   setShowPrevious: (value: boolean) => void;
+  saved: boolean;
+  setStatus: (message: string) => void;
   status: string | null;
   clearStatus: () => void;
   canUndo: boolean;
@@ -142,6 +145,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [showPrevious, setShowPrevious] = useState(true);
   const [view, setView] = useState<ViewId>('gantt');
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [saved, setSaved] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>({ type: 'none' });
   const [pendingMove, setPendingMove] = useState<MoveSpec | null>(null);
@@ -192,11 +196,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     try {
       saveStoredProgram(file);
+      setSaved(!!file);
       if (!file) return;
       const stamp = new Date().toISOString();
       markStoredSave(stamp);
       logDiagnostic(`Saved the plan in this browser at ${stamp}.`, 'info');
     } catch {
+      setSaved(false);
       setStatus('Could not save in this browser. The plan is still open in this tab.');
     }
   }, [file, ready]);
@@ -293,6 +299,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
       }
+      if (document.querySelector('dialog[open]')) return;
+      if (event.key === '?') {
+        event.preventDefault();
+        setDialog({ type: 'shortcuts' });
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) redo();
@@ -384,7 +395,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       showPrevious,
       setShowPrevious,
-      status,
+      saved, setStatus, status,
       clearStatus: () => setStatus(null),
       canUndo: past.length > 0,
       canRedo: future.length > 0,
@@ -541,7 +552,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return;
           }
           setCompareView({
-            title: `Apply ${draft.name} onto the current plan`,
+            title: `Apply draft “${draft.name}” to the current plan`,
             leftLabel: 'Committed plan',
             rightLabel: 'After apply',
             left: committed,
@@ -680,7 +691,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return revisionRef.current;
       },
     }),
-    [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, status, undo, view, writeFile],
+    [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, saved, status, undo, view, writeFile],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

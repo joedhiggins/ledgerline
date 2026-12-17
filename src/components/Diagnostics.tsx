@@ -25,7 +25,7 @@ async function copyText(text: string, area: HTMLTextAreaElement | null): Promise
   return 'Clipboard is blocked. The log is selected so you can copy it manually.';
 }
 
-export function DiagnosticsPanel() {
+export function DiagnosticsPanel({ onClose }: { onClose?: () => void }) {
   const snapshot = useSyncExternalStore(subscribeDiagnostics, getDiagnosticsSnapshot, getDiagnosticsSnapshot);
   const [open, setOpen] = useState(false);
   const [copyNote, setCopyNote] = useState('');
@@ -43,9 +43,9 @@ export function DiagnosticsPanel() {
 
   return (
     <>
-      <button
+      {!onClose && <button
         type="button"
-        className={snapshot.errorCount > 0 ? 'diag-toggle bad' : 'diag-toggle'}
+        className="ghost"
         aria-expanded={open}
         aria-controls="diagnostics-panel"
         data-testid="diagnostics-toggle"
@@ -55,12 +55,12 @@ export function DiagnosticsPanel() {
         }}
       >
         Diagnostics{snapshot.errorCount > 0 ? ` (${snapshot.errorCount})` : ''}
-      </button>
-      {open && (
+      </button>}
+      {(onClose || open) && (
         <section id="diagnostics-panel" className="diag-panel" role="region" aria-label="Diagnostics" data-testid="diagnostics-panel">
           <header>
             <strong>Diagnostics</strong>
-            <button type="button" onClick={() => setOpen(false)}>Close</button>
+            <button type="button" onClick={onClose ?? (() => setOpen(false))}>Close</button>
           </header>
           <p>{versionLine}. {commitLine}. {bundleLine}.</p>
           <p>{storageLine}. {savedLine}. Errors: {snapshot.errorCount}.</p>

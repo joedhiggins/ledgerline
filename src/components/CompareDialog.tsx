@@ -1,5 +1,5 @@
 import { DraftTimeline } from './DraftTimeline';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans, groupChanges, type PlanChange } from '../logic/compare';
 import { formatShort } from '../logic/dates';
@@ -22,10 +22,11 @@ export function CompareDialog() {
   useEffect(() => {
     setConfirmed(false);
   }, [view?.draftId, draft?.updatedAt]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
     el.showModal();
+    return () => el.close();
   }, [view]);
   if (!view || !comparison) return null;
   const blocked = draftApplyBlocked(draft, confirmed);
@@ -37,7 +38,7 @@ export function CompareDialog() {
       className="modal compare-modal"
       data-testid="compare-dialog"
       aria-labelledby="compare-title"
-      onClose={store.closeCompare}
+      onCancel={store.closeCompare}
     >
       <h2 id="compare-title">{view.title}</h2>
       {view.note && <p>{view.note}</p>}

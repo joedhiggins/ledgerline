@@ -215,7 +215,7 @@ export function AiPanel({ onClose, visible }: { visible: boolean; onClose: () =>
 
   if (!visible) return null;
   return (
-    <aside className="ai-panel" data-testid="ai-panel" aria-label="Planning assistant">
+    <aside id="ai-panel" className="ai-panel" data-testid="ai-panel" aria-label="Planning assistant">
       <div className="ai-resize" title="Resize assistant"
         onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
         onPointerMove={(event) => {

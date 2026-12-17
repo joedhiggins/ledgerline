@@ -1,10 +1,14 @@
+import { LayoutProvider, useLayout } from './components/LayoutContext';
+import { DEFAULT_LAYOUT } from './logic/layout';
+import { Splitter } from './components/Splitter';
+import { Menu } from './components/Menu';
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AiPanel } from './components/AiPanel';
 import { CompareDialog } from './components/CompareDialog';
 import { DiagnosticsPanel } from './components/Diagnostics';
-import { DraftBar } from './components/DraftBar';
+import { DraftBar, CompareFileInput } from './components/DraftBar';
 import { DraftReview } from './components/DraftReview';
-import { Dialogs } from './components/Dialogs';
+import { Dialogs, useNewPlan } from './components/Dialogs';
 import { Gantt } from './components/Gantt';
 import { HoursView } from './components/HoursView';
 import { ImpactPanel } from './components/ImpactPanel';
@@ -12,7 +16,6 @@ import { Inspector } from './components/Inspector';
 import { FundsView } from './components/FundsView';
 import { PeopleBoard } from './components/PeopleBoard';
 import { PlanEditor } from './components/PlanEditor';
-import { buildInfo } from './build-info';
 import { peopleLoadCsv } from './logic/csv';
 import { logDiagnostic, statusLevel } from './diagnostics';
 import { downloadText, readJsonFile } from './logic/download';
@@ -53,7 +56,7 @@ export function App() {
   return (
     <DiagnosticsBoundary>
       <StoreProvider>
-        <Shell />
+        <LayoutProvider><Shell /></LayoutProvider>
       </StoreProvider>
     </DiagnosticsBoundary>
   );
@@ -61,6 +64,9 @@ export function App() {
 
 function Shell() {
   const store = useStore();
+  const { layout, update } = useLayout();
+  const newPlan = useNewPlan();
+  const disabled = !store.program;
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [assistant, setAssistant] = useState<'off' | 'hidden' | 'open'>('off');
@@ -176,44 +182,53 @@ function Shell() {
             <div className="brand-sub">{store.program?.name ?? 'Contract planning board'}</div>
           </div>
         </div>
-        <div className="top-actions">
-          <button type="button" className="primary" data-testid="load-sample" onClick={requestSample}>Load sample</button>
-          <button type="button" onClick={() => fileRef.current?.click()}>Import JSON</button>
-          <button type="button" data-testid="export-json" onClick={exportJson} disabled={!store.program}>Export JSON</button>
-          <button type="button" data-testid="export-csv" onClick={exportCsv} disabled={!store.program}>Export people CSV</button>
-          <button type="button" onClick={store.undo} disabled={!store.canUndo} title="Undo (Ctrl+Z)">Undo</button>
-          <button type="button" onClick={store.redo} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
-          <button type="button" className="danger" data-testid="clear-data" onClick={() => store.openDialog({ type: 'confirm-clear' })}>Clear local data</button>
+        <Menu label="Program" items={[
+          { label: 'New plan', run: () => store.program ? store.openDialog({ type: 'confirm-new-plan' }) : newPlan() },
+          { label: 'Open plan…', run: () => fileRef.current?.click() },
+          { label: 'Import people CSV…', disabled, run: () => store.openDialog({ type: 'import-people' }) },
+          { label: 'Export plan (JSON)', disabled, testId: 'export-json', run: exportJson },
+          { label: 'Export people CSV', disabled, testId: 'export-csv', run: exportCsv },
+          { label: 'Compare with file…', disabled, run: () => document.querySelector<HTMLInputElement>('[data-testid="compare-file"]')?.click() },
+          { label: 'Program settings', disabled, run: () => store.setView('plan') },
+          { label: 'Load sample', testId: 'load-sample', run: requestSample },
+          null,
+          { label: 'Keyboard shortcuts', run: () => store.openDialog({ type: 'shortcuts' }) },
+          { label: 'Diagnostics', testId: 'diagnostics-toggle', run: () => store.openDialog({ type: 'diagnostics' }) },
+          null,
+          { label: 'Clear local data…', testId: 'clear-data', danger: true, run: () => store.openDialog({ type: 'confirm-clear' }) },
+        ]} />
+        <Menu label="View" items={[
+          { label: layout.inspectorOpen ? 'Hide inspector' : 'Show inspector', run: () => update({ inspectorOpen: !layout.inspectorOpen }) },
+          { label: 'Reset workspace layout', testId: 'reset-layout', run: () => {
+            update(DEFAULT_LAYOUT);
+            store.setStatus('Workspace layout reset.');
+          } },
+        ]} />
+        <div className="viewtabs" role="tablist" aria-label="Views">
+          <Tab id="gantt" label="Timeline" />
+          <Tab id="people" label="People" />
+          <Tab id="hours" label="Hours" />
+          <Tab id="funds" label="Funds" />
+          <Tab id="plan" label="Plan" />
+        </div>
+        <button type="button" onClick={store.undo} disabled={!store.canUndo} title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
+        <button type="button" onClick={store.redo} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z">Redo</button>
+        {store.activeDraft ?
+          <button className="draft-chip" onClick={() => document.querySelector<HTMLInputElement>('[data-testid="draft-name"]')?.focus()}>
+            Draft: {store.activeDraft.name}
+          </button> :
+          <button className="primary" data-testid="new-draft" disabled={disabled} onClick={store.createDraft}>New draft</button>}
+        <div className="header-assistant-slot">
+          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} aria-controls="ai-panel" onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
         </div>
       </header>
-      <div className="banner">
-        <span>
-          {store.program && isSampleProgram(store.program) ? (
-            <><strong>Fictional sample.</strong> Sentinel Mesa is invented. It is not a real program, contract, or person.</>
-          ) : (
-            <><strong>This browser only.</strong> Plans are not uploaded.</>
-          )}
-        </span>
-        <span>
-          {buildInfo.offline
-            ? 'This copy is served on this computer. The assistant, when you open it, uses this server.'
-            : 'Network connections are blocked. Data stays in local storage until you clear it.'}
-        </span>
-      </div>
+      <CompareFileInput />
       {store.program && <DraftBar />}
       {store.program ? (
         <>
           <Summary />
           <div className="workspace">
             <main id="main" className="main">
-              <div className="viewtabs" role="tablist" aria-label="Views">
-                <Tab id="gantt" label="Timeline" />
-                <Tab id="people" label="People" />
-                <Tab id="hours" label="Hours" />
-                <Tab id="funds" label="Funds" />
-                <Tab id="plan" label="Plan" />
-              </div>
               <div className="viewbody">
                 {store.view === 'gantt' && <Gantt />}
                 {store.view === 'people' && <PeopleBoard />}
@@ -222,6 +237,9 @@ function Shell() {
                 {store.view === 'plan' && <PlanEditor />}
               </div>
             </main>
+            {layout.inspectorOpen ?
+              <Splitter field="inspectorWidth" /> :
+              <button className="reopen" aria-label="Show inspector" onClick={() => update({ inspectorOpen: true })}>«</button>}
             <Inspector />
           </div>
           <ImpactPanel />
@@ -242,9 +260,10 @@ function Shell() {
         }}
       />
       {dragging && <div className="drop-mask">Drop a Ledgerline JSON file</div>}
-      {store.status && <div className="status" role="status">{store.status}</div>}
+      {store.status && <div className="status" role="status">{store.status}
+        <button className="ghost" aria-label="Dismiss notification" onClick={store.clearStatus}>×</button>
+      </div>}
       {assistant !== 'off' && <AiPanel key={store.planFile?.planId} visible={aiOpen} onClose={() => setAssistant('hidden')} />}
-      <DiagnosticsPanel />
       <DraftReview />
       <CompareDialog />
       <Dialogs />
@@ -253,16 +272,16 @@ function Shell() {
 }
 
 function Tab({ id, label }: { id: ViewId; label: string }) {
-  const { view, setView } = useStore();
+  const { view, setView, program } = useStore();
   return (
-    <button type="button" role="tab" aria-selected={view === id} data-testid={`view-${id}`} onClick={() => setView(id)}>
+    <button type="button" role="tab" disabled={!program} aria-selected={view === id} data-testid={`view-${id}`} onClick={() => setView(id)}>
       {label}
     </button>
   );
 }
 
 function Summary() {
-  const { program, setView } = useStore();
+  const { program, setView, saved, openDialog } = useStore();
   if (!program) return null;
   const planned = plannedHours(program.taskOrders.flatMap((taskOrder) => taskOrder.projects.flatMap((project) => project.tasks)));
   const ceiling = program.taskOrders.reduce((sum, taskOrder) => sum + taskOrder.ceilingHours, 0);
@@ -274,15 +293,21 @@ function Summary() {
       <span>{projects} projects</span>
       <span>{planned}h planned / {ceiling}h ceiling</span>
       {over.length > 0 ? (
-        <button type="button" onClick={() => setView('people')}>{over.length} people over 100%</button>
+        <button type="button" onClick={() => setView('people')}>⚠ {over.length} people over 100%</button>
       ) : (
         <span className="ok">Nobody over 100%</span>
       )}
+      <span className="spacer" />
+      {isSampleProgram(program) && <span className="sample-chip">Fictional sample</span>}
+      <button className="storage-chip" onClick={() => openDialog({ type: 'storage' })}>
+        {saved ? 'Saved in this browser' : 'Not saved — storage unavailable'}
+      </button>
     </div>
   );
 }
 
 function EmptyState({ onSample, onImport }: { onSample: () => void; onImport: () => void }) {
+  const newPlan = useNewPlan();
   return (
     <div className="empty">
       <div className="empty-card">
@@ -293,13 +318,14 @@ function EmptyState({ onSample, onImport }: { onSample: () => void; onImport: ()
           hour ceilings, and who is booked past a full week. Shift a project and read the conflicts before you keep the change.
         </p>
         <div className="empty-actions">
-          <button type="button" className="primary" onClick={onSample}>Load sample data</button>
-          <button type="button" onClick={onImport}>Open a JSON file</button>
+          <button type="button" className="primary" onClick={newPlan}>New plan</button>
+          <button type="button" onClick={onImport}>Open plan</button>
+          <button onClick={onSample}>Explore sample</button>
         </div>
         <ul>
           <li>The sample is fictional: Program Sentinel Mesa, task orders like TO-1847, people like A. Rivera.</li>
           <li>Opening a file reads it on this computer. Nothing is uploaded.</li>
-          <li>The plan is kept in this browser until you clear local data or export it.</li>
+          <li>The plan is kept in this browser until you clear local data.</li>
         </ul>
       </div>
     </div>
