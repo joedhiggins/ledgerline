@@ -27,6 +27,7 @@ it('uses the expanded cycle color and counts Friday and weekend execution hours'
     expect(allTasks(sessionWorking({ committed, draft })).find((t) => t.name === args.name)?.hours).toBe(hours ?? 8);
   }
   expect(systemPrompt(committed)).toContain(WORKDAY_RULE);
+  expect(systemPrompt(committed)).toContain('Observed federal holidays are workdays (10h) in execution and days off (0h)');
   expect(executeTool(initial, 'get_plan_summary', {}).content).toContain(WORKDAY_RULE);
 });
 

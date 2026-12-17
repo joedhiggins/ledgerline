@@ -83,13 +83,24 @@ function fn(name: string, description: string, properties: Record<string, unknow
 const str = (description: string) => ({ type: 'string', description });
 const num = (description: string) => ({ type: 'number', description });
 
+const scopeProps = {
+  projectId: str('Limit to this project.'),
+  taskOrderId: str('Limit to this task order.'),
+};
+
 export const TOOLS: ToolDefinition[] = [
   fn('get_plan_summary', 'Counts, ceilings, and whether a draft is open.', {}),
   fn('list_task_orders', 'Task orders, one page at a time.', pageProps),
   fn('get_task_order', 'One task order, its projects, and hour and funds figures.', { taskOrderId: str('Task order id.') }, ['taskOrderId']),
   fn('list_projects', 'Projects, optionally inside one task order.', { ...pageProps, taskOrderId: str('Limit to this task order.') }),
   fn('get_project', 'One project with its tasks and deliverables summarized.', { projectId: str('Project id.') }, ['projectId']),
-  fn('list_tasks', 'Tasks, optionally inside one project.', { ...pageProps, projectId: str('Limit to this project.') }),
+  fn('list_tasks', 'Filter tasks by assigned person, project or task order. Request compact assignments with includeAssignments.', {
+    ...pageProps,
+    ...scopeProps,
+    pageSize: { type: 'integer', description: 'Default 15, maximum 25 or 100 with a filter.' },
+    personId: str('Assigned person id.'),
+    includeAssignments: { type: 'boolean' },
+  }),
   fn('get_task', 'One task, including assignments, dependencies, and notes.', { taskId: str('Task id.') }, ['taskId']),
   fn('list_deliverables', 'Deliverables, optionally inside one project.', { ...pageProps, projectId: str('Limit to this project.') }),
   fn('list_people', 'People, with capacity and a short note.', pageProps),
@@ -99,8 +110,10 @@ export const TOOLS: ToolDefinition[] = [
   fn('list_labor_categories', 'Labor categories.', {}),
   fn('list_templates', 'Project templates that can be applied.', {}),
   fn('list_presets', 'Project presets that can be applied.', {}),
-  fn('get_load', 'Weekly load. Omit personId for every person. Results are paged.', {
+  fn('get_load', 'Filter by person, project or task order. Request compact summaries first (default with personId, averages active weeks). Set compact false for weekly rows.', {
     ...pageProps,
+    ...scopeProps,
+    compact: { type: 'boolean' },
     personId: str('Limit to this person.'),
     from: str('First week YYYY-MM-DD, inclusive.'),
     to: str('Last week YYYY-MM-DD, inclusive.'),
@@ -118,7 +131,8 @@ export const TOOLS: ToolDefinition[] = [
     deliverableId: str('Deliverable id.'),
     deltaDays: num('Whole days.'),
   }, ['deliverableId', 'deltaDays']),
-  fn('set_task_fields', 'Change task name, dates, hours, cycle, category, or notes. Writes a draft.', {
+  fn('set_task_fields', 'Change task name, dates, hours, cycle, category, or notes. Set recalcHours true without hours to apply workday rules after date or cycle changes. Assigned hours remain the minimum. Writes a draft.', {
+    recalcHours: { type: 'boolean' },
     taskId: str('Task id.'),
     name: str('New name.'),
     start: str('YYYY-MM-DD.'),
@@ -128,6 +142,18 @@ export const TOOLS: ToolDefinition[] = [
     cycle: str('planning, reporting, execution, or other. Empty clears it.'),
     notes: str('Task note. Empty clears it.'),
   }, ['taskId']),
+  fn('reassign_people', 'Move assignments in one draft across all tasks or the given scope. Use two mirrored changes to swap simultaneously. Target hours merge.', {
+    ...scopeProps,
+    taskIds: { type: 'array', items: { type: 'string' } },
+    changes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { fromPersonId: str('Source person.'), toPersonId: str('Target person.') },
+        required: ['fromPersonId', 'toPersonId'],
+      },
+    },
+  }, ['changes']),
   fn('set_assignments', 'Replace who is staffed on a task and their hours. Writes a draft.', {
     taskId: str('Task id.'),
     assignments: {
@@ -320,14 +346,24 @@ function numberOf(args: Record<string, unknown>, key: string): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function pageArgs(args: Record<string, unknown>): { page: number; pageSize: number } {
+function scopedProgram(program: Program, args: Record<string, unknown>): Program {
+  const orderId = text(args, 'taskOrderId');
+  const projectId = text(args, 'projectId');
+  if (!orderId && !projectId) return program;
+  const taskOrders = program.taskOrders
+    .filter(order => !orderId || order.id === orderId)
+    .map(order => ({ ...order, projects: order.projects.filter(project => !projectId || project.id === projectId) }));
+  return { ...program, taskOrders };
+}
+
+function pageArgs(args: Record<string, unknown>, max = PAGE_MAX): { page: number; pageSize: number } {
   const page = Math.max(1, Math.floor(numberOf(args, 'page') ?? 1));
-  const pageSize = Math.min(PAGE_MAX, Math.max(1, Math.floor(numberOf(args, 'pageSize') ?? PAGE_DEFAULT)));
+  const pageSize = Math.min(max, Math.max(1, Math.floor(numberOf(args, 'pageSize') ?? PAGE_DEFAULT)));
   return { page, pageSize };
 }
 
-function pageOf<T>(items: T[], args: Record<string, unknown>): { page: number; pageSize: number; total: number; nextPage: number | null; items: T[] } {
-  const { page, pageSize } = pageArgs(args);
+function pageOf<T>(items: T[], args: Record<string, unknown>, max = PAGE_MAX): { page: number; pageSize: number; total: number; nextPage: number | null; items: T[] } {
+  const { page, pageSize } = pageArgs(args, max);
   const start = (page - 1) * pageSize;
   return {
     page,
@@ -653,11 +689,15 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
       });
     }
     case 'list_tasks': {
-      const projectId = text(args, 'projectId');
-      const tasks = allTasks(working)
-        .map((task) => taskSummary(working, task.id))
-        .filter((task): task is NonNullable<typeof task> => task !== null && (!projectId || task.projectId === projectId));
-      return read(pageOf(tasks, args));
+      const personId = text(args, 'personId');
+      const scoped = scopedProgram(working, args);
+      const tasks = allTasks(scoped).filter(task => !personId || task.assignments.some(a => a.personId === personId));
+      const page = pageOf(tasks, args, personId || scoped !== working ? 100 : PAGE_MAX);
+      const items = page.items.map(task => ({
+        ...taskSummary(working, task.id),
+        assignments: args.includeAssignments === true ? task.assignments.map(({ personId, hours }) => ({ personId, hours })) : undefined,
+      }));
+      return read({ ...page, items });
     }
     case 'get_task': {
       const id = text(args, 'taskId');
@@ -758,26 +798,48 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
       const to = text(args, 'to');
       if (from && !isIsoDate(from)) return fail(session, 'from must be YYYY-MM-DD.');
       if (to && !isIsoDate(to)) return fail(session, 'to must be YYYY-MM-DD.');
-      const loads = personWeekLoads(working, timelineWeeks(working));
+      const loads = personWeekLoads(scopedProgram(working, args), timelineWeeks(working));
+      const compact = args.compact ?? Boolean(personId);
+      const summaries = [];
       const rows = [];
       for (const person of working.people) {
         if (personId && person.id !== personId) continue;
         const cells = loads.get(person.id);
-        if (!cells) continue;
-        for (const [week, cell] of cells) {
+        let peakPercent = 0;
+        let peakWeek = null;
+        let weeksOver100 = 0;
+        let total = 0;
+        let weeks = 0;
+        for (const [week, cell] of cells ?? []) {
           if (cell.hours <= 0) continue;
           if (from && week < from) continue;
           if (to && week > to) continue;
+          const percent = loadPercent(cell.hours, person.weeklyCapacityHours);
+          if (compact) {
+            if (percent > peakPercent) {
+              peakPercent = percent;
+              peakWeek = week;
+            }
+            if (percent > 100) weeksOver100++;
+            total += percent;
+            weeks++;
+            continue;
+          }
           rows.push({
             personId: person.id,
             personName: person.name,
             week,
             hours: cell.hours,
-            percent: Math.round(loadPercent(cell.hours, person.weeklyCapacityHours)),
+            percent: Math.round(percent),
             tasks: cell.tasks.slice(0, 3).map((item) => ({ id: item.taskId, name: item.taskName, hours: item.hours })),
           });
         }
+        if (compact) summaries.push({
+          personId: person.id, personName: person.name, peakPercent: Math.round(peakPercent),
+          peakWeek, weeksOver100, avgPercent: weeks ? Math.round(total / weeks) : 0,
+        });
       }
+      if (compact) return read(pageOf(summaries, args));
       rows.sort((a, b) => a.week.localeCompare(b.week) || a.personName.localeCompare(b.personName));
       return read(pageOf(rows, args));
     }
@@ -847,9 +909,54 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
         else if (typeof args.cycle === 'string' && isTaskCycle(args.cycle)) patch.cycle = args.cycle;
         else return fail(session, 'cycle must be planning, reporting, execution, or other.');
       }
+      if (args.recalcHours === true && args.hours === undefined && ('start' in patch || 'durationDays' in patch || 'cycle' in patch)) {
+        const next = { ...findTask(working, taskId)!.task, ...patch };
+        patch.hours = autoHours(next.start, next.durationDays, resolveCycle(next)).hours;
+      }
       if (args.notes !== undefined) patch.notes = typeof args.notes === 'string' ? args.notes : '';
       if (Object.keys(patch).length === 0) return fail(session, 'Provide a field to change.');
       return commitMutation(session, updateTask(working, taskId, patch), 'Task was not found.');
+    }
+    case 'reassign_people': {
+      if (!Array.isArray(args.changes) || !args.changes.length) return fail(session, 'Provide changes.');
+      const targets = new Map<string, string>();
+      for (const value of args.changes) {
+        const change = asRecord(value);
+        const from = change && text(change, 'fromPersonId');
+        const to = change && text(change, 'toPersonId');
+        if (!from || !to || !findPerson(working, from) || !findPerson(working, to)) return fail(session, 'Unknown person.');
+        if (targets.has(from)) return fail(session, 'Each source person must appear once.');
+        targets.set(from, to);
+      }
+      for (const key of ['projectId', 'taskOrderId']) {
+        if (args[key] !== undefined && !text(args, key)) return fail(session, 'Invalid scope.');
+      }
+      const ids = args.taskIds;
+      if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !findTask(working, id)))) {
+        return fail(session, 'Invalid taskIds.');
+      }
+      const program = structuredClone(working);
+      const directIds = new Set<string>();
+      for (const task of allTasks(scopedProgram(program, args))) {
+        if (ids && !ids.includes(task.id)) continue;
+        if (!task.assignments.some(a => targets.has(a.personId))) continue;
+        const hours = new Map<string, number>();
+        for (const assignment of task.assignments) {
+          const id = targets.get(assignment.personId) ?? assignment.personId;
+          hours.set(id, (hours.get(id) ?? 0) + assignment.hours);
+        }
+        if (task.assignments.every(a => hours.get(a.personId) === a.hours)) continue;
+        task.assignments = Array.from(hours, ([personId, hours]) => ({ personId, hours }));
+        directIds.add(task.id);
+      }
+      if (!directIds.size) return read({ tasksChanged: 0, taskIds: [] });
+      const result = commitMutation(session, {
+        program, action: 'Reassign people', directIds, requestedStarts: new Map(), stable: true, cycles: [],
+      }, 'Could not reassign people.');
+      if (!result.changed) return result;
+      return { ...result, content: JSON.stringify({
+        ...JSON.parse(result.content), tasksChanged: directIds.size, taskIds: [...directIds].slice(0, 20),
+      }) };
     }
     case 'set_assignments': {
       const taskId = text(args, 'taskId');

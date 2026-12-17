@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { sampleProgram } from '../../sample';
 import { diffDays } from '../dates';
 import { materializeDraft, planFingerprint, stripPlanEnvelope, type PlanDraft } from '../draft';
-import { findTask } from '../tree';
+import { allTasks, findTask } from '../tree';
 import { validateProgram } from '../validate';
-import { draftConfirmReasons } from './confirm';
+import { BULK_SLIDE_TASKS, draftConfirmReasons } from './confirm';
 import { systemPrompt } from './prompt';
 import { executeTool, sessionWorking, TOOLS, type AiSession } from './tools';
 
@@ -182,5 +182,59 @@ describe('assistant tools', () => {
 
   it('rejects an unknown tool', () => {
     expect(call('export_json', {}).body.ok).toBe(false);
+  });
+});
+
+describe('assignment tools', () => {
+  const a = person.id;
+  const b = committed.people[1]!.id;
+  const move = { fromPersonId: a, toPersonId: b };
+  const plan = structuredClone(committed);
+  const tasks = allTasks(plan);
+  for (const item of tasks) item.assignments = [{ personId: b, hours: 2 }];
+  for (const item of tasks.slice(0, BULK_SLIDE_TASKS + 1)) item.assignments.push({ personId: a, hours: 4 });
+  const initial = { committed: plan, draft: null };
+
+  it('filters assignments and summarizes only matching load', () => {
+    const scope = { projectId: project.id, taskOrderId: plan.taskOrders[0]!.id, personId: a };
+    const page = JSON.parse(executeTool(initial, 'list_tasks', { ...scope, includeAssignments: true, pageSize: 110 }).content);
+    expect(page.pageSize).toBe(100);
+    expect(page.total).toBe(Math.min(project.tasks.length, BULK_SLIDE_TASKS + 1));
+    expect(page.items[0].assignments).toEqual(tasks[0]!.assignments);
+    const summary = JSON.parse(executeTool(initial, 'get_load', scope).content).items[0];
+    const weekly = JSON.parse(executeTool(initial, 'get_load', { ...scope, compact: false }).content).items;
+    expect(summary.personId).toBe(a);
+    expect(summary.peakPercent).toBeGreaterThanOrEqual(weekly[0].percent);
+    expect(summary.week).toBeUndefined();
+    const outside = { ...scope, taskOrderId: 'other-order' };
+    expect(JSON.parse(executeTool(initial, 'get_load', outside).content).items[0].peakPercent).toBe(0);
+    expect(JSON.parse(executeTool(initial, 'list_tasks', outside).content).total).toBe(0);
+  });
+
+  it('swaps simultaneously in one draft and flags bulk assignment changes', () => {
+    const result = executeTool(initial, 'reassign_people', { changes: [move, { fromPersonId: b, toPersonId: a }] });
+    expect(JSON.parse(result.content).tasksChanged).toBe(tasks.length);
+    expect(draftConfirmReasons(result.draft!)).toContainEqual(expect.stringMatching(/assignments/i));
+    const next = sessionWorking({ ...initial, draft: result.draft });
+    expect(allTasks(next)[0]!.assignments).toEqual([{ personId: a, hours: 2 }, { personId: b, hours: 4 }]);
+    expect(tasks[0]!.assignments[0]!.personId).toBe(b);
+  });
+
+  it('merges a scoped move and rejects unknown people', () => {
+    const result = executeTool(initial, 'reassign_people', { changes: [move], taskIds: [task.id] });
+    expect(JSON.parse(result.content).tasksChanged).toBe(1);
+    const next = sessionWorking({ ...initial, draft: result.draft });
+    expect(allTasks(next)[0]!.assignments).toEqual([{ personId: b, hours: 6 }]);
+    expect(executeTool(initial, 'reassign_people', { changes: [{ ...move, toPersonId: 'missing' }] }).draft).toBeNull();
+  });
+
+  it.each([['execution', 10], ['planning', 0]])('recalculates %s hours on observed Independence Day', (cycle, hours) => {
+    const unassigned = structuredClone(committed);
+    findTask(unassigned, task.id)!.task.assignments = [];
+    const outcome = executeTool({ committed: unassigned, draft: null }, 'set_task_fields', {
+      taskId: task.id, start: '2026-07-03', durationDays: 1, cycle, recalcHours: true,
+    });
+    expect(outcome.changed).toBe(true);
+    expect(findTask(sessionWorking(session(outcome.draft)), task.id)!.task.hours).toBe(hours);
   });
 });

@@ -18,6 +18,9 @@ export function systemPrompt(program: Program): string {
     .map((person) => `- ${person.name} (${person.id}): ${clip(person.notes ?? '', 400)}`);
   return [
     WORKDAY_RULE,
+    'Batch work into as few calls as possible. Prefer filtered list_tasks with includeAssignments over repeated get_task calls.',
+    'Use reassign_people for moves and swaps instead of per-task set_assignments.',
+    'Start with filtered compact get_load summaries before paging weekly rows.',
     'You are the Ledgerline planning assistant.',
     'Propose changes only by calling tools. You never apply a draft. The person reviews every change and decides what to keep.',
     'Read the plan with the tools before editing it. Use the ids the tools return. Do not invent ids.',

@@ -3,7 +3,7 @@ import { readSnapshot, reviewPrompt, saveSnapshot, sessionFromFile, sinceLastTur
 import { logDiagnostic } from '../diagnostics';
 import { completeWithProxy, loadModels, preferredModel, previewAssistantNote, usesModelProxy, DEFAULT_MODEL } from '../logic/ai/client';
 import { MAX_TOOL_TURNS, runToolLoop, type ChatMessage } from '../logic/ai/loop';
-import { modelHistory } from '../logic/ai/history';
+import { compactToolResults, modelHistory } from '../logic/ai/history';
 import { MOCK_MODEL_ID, mockAssistant } from '../logic/ai/mock';
 import { systemPrompt } from '../logic/ai/prompt';
 import { executeTool, sessionWorking, TOOLS, type AiSession } from '../logic/ai/tools';
@@ -164,7 +164,7 @@ export function AiPanel({ onClose, visible }: { visible: boolean; onClose: () =>
       },
       messages: [
         { role: 'system', content: systemPrompt(sessionWorking(sessionRef.current)) + (resume && changes ? `\n${changes}` : '') },
-        ...modelHistory(conversation),
+        ...compactToolResults(modelHistory(conversation)),
       ],
       tools: TOOLS,
       shouldStop: () => run.controller.signal.aborted || stale(),

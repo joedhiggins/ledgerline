@@ -31,3 +31,15 @@ export function modelHistory(messages: ChatMessage[], limit = 40): ChatMessage[]
   }
   return turns.slice(start).flat();
 }
+
+export function compactToolResults(messages: ChatMessage[], keepTurns = 2, maxChars = 400): ChatMessage[] {
+  let cutoff = messages.length;
+  while (cutoff > 0 && keepTurns > 0) {
+    const message = messages[--cutoff]!;
+    if (message.role === 'user' && !message.appReview) keepTurns--;
+  }
+  return messages.map((message, index) =>
+    index < cutoff && message.role === 'tool' && message.content && message.content.length > maxChars
+      ? { ...message, content: message.content.slice(0, maxChars) + ' [older tool result trimmed]' }
+      : message);
+}

@@ -3,7 +3,7 @@ import { sampleProgram } from '../../sample';
 import { createPlanDraft, draftIsStale } from '../draft';
 import { validatePlanFile } from '../validate';
 import { readSnapshot, saveSnapshot, sessionFromFile, sinceLastTurn } from './context';
-import { modelHistory } from './history';
+import { compactToolResults, modelHistory } from './history';
 import type { ChatMessage } from './loop';
 
 describe('assistant file identity', () => {
@@ -52,4 +52,18 @@ describe('model history', () => {
   it('drops unmatched and partial exchanges after a stop', () => {
     expect(modelHistory([reply('a'), user, assistant, reply('b'), ...turn])).toEqual([user, ...turn]);
   });
+});
+
+it('trims only older tool replies without changing stored messages or call ids', () => {
+  const content = 'x'.repeat(500);
+  const messages = ['a', 'b', 'c'].flatMap(id => [
+    { role: 'user', content },
+    { role: 'assistant', content, tool_calls: [{ id, type: 'function' as const, function: { name: 'list_tasks', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: id, content },
+  ]);
+  const compact = compactToolResults(messages);
+  expect(compact[2]).toEqual({ role: 'tool', tool_call_id: 'a', content: content.slice(0, 400) + ' [older tool result trimmed]' });
+  expect(messages[2]!.content).toBe(content);
+  expect(compact.slice(0, 2)).toEqual(messages.slice(0, 2));
+  expect(compact.slice(3)).toEqual(messages.slice(3));
 });
