@@ -656,15 +656,29 @@ button.diamond { padding: 0; line-height: 0; }
   * { scroll-behavior: auto !important; transition: none !important; }
 }
 
-@page { size: landscape; margin: 10mm; }
+.funds-table input { width: 110px; text-align: right; }
+.funds-table input[type=date] { width: 145px; }
+.gantt-row.selected { outline: 2px solid var(--navy); outline-offset: -2px; }
+@media screen {
+  .bar:not(.moved):hover, .cell-btn:not(.picked):hover { filter: brightness(0.94); }
+  .gantt-row:not(.selected):hover, .gantt-row:not(.selected):hover .gantt-label { background-color: #e1efef; }
+}
+
+@page { size: landscape; margin: 0.4in; }
 
 @media print {
   .topbar, .banner, .draftbar, .strip, .viewtabs, .inspector, .impact, .status, .skip, .drop-mask, .diag-toggle, .diag-panel, .compare-modal { display: none !important; }
   .toolbar > :not(.legend) { display: none !important; }
   .legend { display: flex !important; }
   .app, .workspace, .main, .viewbody, .gantt, .gantt-scroll { display: block !important; height: auto !important; overflow: visible !important; }
-  .gantt-label { position: static; }
+  .gantt-scroll { width: var(--print-width); zoom: var(--print-scale, 1); }
+  @supports not (zoom: 1) {
+    .gantt-scroll { transform: scale(var(--print-scale, 1)); transform-origin: top left; }
+  }
+  .gantt-label, .gantt-head { position: static; }
   .gantt-row.task, .gantt-row.milestones { display: none !important; }
+  .gantt .deps { display: none !important; }
+  .gantt-canvas { min-height: 0 !important; }
   .gantt-row.project .bar-diamonds { display: block !important; position: absolute; inset: 0; z-index: 2; }
   .project-bar .segments { display: block !important; }
   .project-bar { padding: 0 !important; background: #e4ebe6 !important; color: #1a3148 !important; }
