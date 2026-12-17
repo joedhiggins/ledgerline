@@ -23,6 +23,24 @@ describe('inferCycle', () => {
 });
 
 describe('autoHours', () => {
+  it('counts Thanksgiving as a full execution weekday', () => {
+    const result = autoHours('2026-11-26', 3, 'execution');
+    expect(result).toMatchObject({ hours: 28, holidays: 1, weekdays: 2, weekendDays: 1 });
+    expect(result.hint).toContain('1 holiday counted: Thanksgiving Day.');
+  });
+
+  it.each(['planning', 'reporting', 'other'] as const)('skips Thanksgiving for %s', cycle => {
+    const result = autoHours('2026-11-25', 3, cycle);
+    expect(result).toMatchObject({ hours: 16, holidays: 1, weekdays: 3 });
+    expect(result.hint).toContain('1 holiday skipped: Thanksgiving Day.');
+  });
+
+  it('skips both observed holidays across the year boundary', () => {
+    const result = autoHours('2021-12-24', 11, 'planning');
+    expect(result).toMatchObject({ hours: 40, holidays: 2 });
+    expect(result.hint).toContain("2 holidays skipped: Christmas Day, New Year's Day.");
+  });
+
   it('counts weekdays at 8h, and execution weekends at 8h plus weekdays at 10h', () => {
     const planning = autoHours('2026-10-19', 5, 'planning');
     expect(planning.hours).toBe(40);

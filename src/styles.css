@@ -302,7 +302,7 @@ button.diamond { padding: 0; line-height: 0; }
 .label-text { min-width: 0; }
 .label-text strong, .label-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label-text span, .sub { color: var(--ink-soft); font-size: 11px; font-weight: 400; }
-.gantt-time { position: relative; z-index: 0; flex: none; height: 100%; overflow: hidden; }
+.gantt-time { background-image: var(--day-shading, none); position: relative; z-index: 0; flex: none; height: 100%; overflow: hidden; }
 .gantt-head {
   position: sticky;
   top: 0;

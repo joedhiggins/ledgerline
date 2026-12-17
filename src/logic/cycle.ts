@@ -1,3 +1,4 @@
+import { observedHolidayName } from './holidays';
 import { eachDate, isIsoDate, isWeekend, taskEnd } from './dates';
 import type { TaskCycle } from '../types';
 
@@ -53,21 +54,30 @@ export interface AutoHours {
   hours: number;
   weekdays: number;
   weekendDays: number;
+  holidays: number;
   hint: string;
 }
 
-/** 8h per weekday, or 10h per weekday and 8h per weekend day when the cycle is execution. */
+/** 8h per non-holiday weekday, or 10h per weekday and 8h per weekend day when the cycle is execution. */
 export function autoHours(start: string, durationDays: number, cycle: TaskCycle): AutoHours {
   if (!isIsoDate(start) || !Number.isFinite(durationDays) || durationDays < 1) {
-    return { ok: false, hours: 0, weekdays: 0, weekendDays: 0, hint: 'Set a start date and a duration of at least one day.' };
+    return { ok: false, hours: 0, weekdays: 0, weekendDays: 0, holidays: 0, hint: 'Set a start date and a duration of at least one day.' };
   }
   const end = taskEnd(start, durationDays);
   let weekdays = 0;
   let weekendDays = 0;
+  const names: string[] = [];
   for (const date of eachDate(start, end)) {
     if (isWeekend(date)) weekendDays += 1;
-    else weekdays += 1;
+    else {
+      weekdays += 1;
+      const name = observedHolidayName(date);
+      if (name) names.push(name);
+    }
   }
+  const holidays = names.length;
+  const action = cycle === 'execution' ? 'counted' : 'skipped';
+  const note = holidays ? `${holidays} holiday${holidays === 1 ? '' : 's'} ${action}: ${names.join(', ')}.` : '';
   if (cycle === 'execution') {
     const hours = 10 * weekdays + 8 * weekendDays;
     return {
@@ -75,17 +85,20 @@ export function autoHours(start: string, durationDays: number, cycle: TaskCycle)
       hours,
       weekdays,
       weekendDays,
-      hint: `${weekdays} weekdays × 10h + ${weekendDays} weekend days × 8h = ${hours}h`,
+      holidays,
+      hint: `${weekdays} weekdays × 10h + ${weekendDays} weekend days × 8h = ${hours}h` + (note ? `. ${note}` : ''),
     };
   }
-  const hours = 8 * weekdays;
+  const workdays = weekdays - holidays;
+  const hours = 8 * workdays;
   const weekendLabel = weekendDays === 1 ? '1 weekend day is not counted' : `${weekendDays} weekend days are not counted`;
   return {
     ok: true,
     hours,
     weekdays,
     weekendDays,
-    hint: `${weekdays} weekdays × 8h = ${hours}h. ${weekendLabel}.`,
+    holidays,
+    hint: `${workdays} weekdays × 8h = ${hours}h. ${weekendLabel}.` + (note ? ` ${note}` : ''),
   };
 }
 
