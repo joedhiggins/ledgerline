@@ -1,4 +1,5 @@
 import { timelineChanges } from './DraftTimeline';
+import { dayShading } from './dayShading';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
 import { assignLanes, laneLabelBox, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
@@ -212,6 +213,11 @@ export function Gantt() {
   }, [shown, program, base]);
   const dayCount = Math.max(1, diffDays(bounds.start, bounds.end) + 1);
   const timelineWidth = dayCount * pxPerDay;
+  const showDays = pxPerDay >= 6;
+  const shading = useMemo(
+    () => showDays ? dayShading(bounds.start, bounds.end, pxPerDay) : null,
+    [showDays, bounds.start, bounds.end, pxPerDay],
+  );
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -422,16 +428,17 @@ export function Gantt() {
         }}
         onKeyDown={onKey}
       >
-        <div className="gantt-canvas" style={{ width: LABEL + timelineWidth, minHeight: HEAD + bodyHeight }}>
+        <div className="gantt-canvas" style={{ ...shading?.style, width: LABEL + timelineWidth, minHeight: HEAD + bodyHeight }}>
           <div className="gantt-head" style={{ width: LABEL + timelineWidth }}>
             <div className="gantt-label">Task order / project / task</div>
             <div className="gantt-time" style={{ width: timelineWidth }}>
               {months.map((month) => (
                 <div key={month.label + month.x} className="month-band" style={{ left: month.x, width: month.width }}>{month.label}</div>
               ))}
-              {pxPerDay >= 6 && weeks.map((item) => (
+              {showDays && weeks.map((item) => (
                 <div key={item.label + item.x} className="week-band" style={{ left: item.x }}>{item.label}</div>
               ))}
+              {shading?.titles}
             </div>
           </div>
           {rows.map((row, index) => {
