@@ -246,6 +246,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .gantt-row.to .gantt-label { background: #e7eef3; }
 .gantt-row.project .gantt-label { background: #f3f0e7; }
 .gantt-row.task .gantt-label, .gantt-row.milestones .gantt-label { background: var(--bg-elev); }
+.people-timeline .gantt-row .gantt-label { background: var(--bg-elev); }
 .gantt-row.selected .gantt-label { background: #efe2c6; }
 .gantt-label button.chevron,
 .gantt-label button.label-text,
@@ -793,3 +794,27 @@ button:enabled:hover { border-color: var(--teal); }
 @media screen {
   .gantt .legend[hidden] { display: none; }
 }
+
+.panel-content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.panel-reset { align-self: flex-end; margin: 3px 10px; flex: none; font-size: 12px; }
+.metrics { flex-wrap: wrap; }
+.metrics .variance strong { font-size: 15px; line-height: 24px; }
+.funds { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.funds > :not(.funds-scroll) { flex: none; }
+.funds-scroll { overflow: auto; min-height: 150px; }
+.funds-table { border-collapse: separate; border-spacing: 0; }
+.funds-table :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg-elev);
+  z-index: 1;
+  min-width: 130px;
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-right: 1px solid var(--line);
+}
+.people-table :is(th, td):not(.person) { min-width: 0; overflow: hidden; }
+.hierarchy-title { margin: 16px 16px 0; font-size: 16px; }
+.rule-card summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rule-card details[open] summary { margin-bottom: 10px; }

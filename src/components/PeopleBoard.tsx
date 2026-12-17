@@ -42,7 +42,7 @@ export function PeopleBoard() {
         >
           Export roster
         </button>
-        <span className="muted">Edit a person from their row. Exclamation marks are days over that person's daily capacity.</span>
+        <span className="muted">Select a name to edit capacity or remove a person. ! marks excess load.</span>
       </div>
       {mode === 'timeline' ? <PeopleTimeline /> : <PeopleLoad />}
     </div>

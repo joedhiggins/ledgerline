@@ -1,3 +1,4 @@
+import { ViewBody } from './components/Zoom';
 import { LayoutProvider, useLayout } from './components/LayoutContext';
 import { DEFAULT_LAYOUT } from './logic/layout';
 import { Splitter } from './components/Splitter';
@@ -245,13 +246,13 @@ function Shell() {
           <Summary />
           <div className={`workspace ${mode}`}>
             <main id="main" className="main">
-              <div className="viewbody">
+              <ViewBody view={store.view}>
                 {store.view === 'gantt' && <Gantt key={store.planFile?.planId} />}
                 {store.view === 'people' && <PeopleBoard />}
                 {store.view === 'hours' && <HoursView />}
                 {store.view === 'funds' && <FundsView />}
                 {store.view === 'plan' && <PlanEditor />}
-              </div>
+              </ViewBody>
             </main>
             {mode !== 'normal' ? null : layout.inspectorOpen ?
               <Splitter field="inspectorWidth" /> :

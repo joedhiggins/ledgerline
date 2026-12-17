@@ -41,3 +41,9 @@ export function uid(prefix: string): string {
     `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}-${rand}`;
 }
+
+export function hourVariance(planned: number, limit: number, kind: 'funding' | 'ceiling'): string {
+  const difference = roundHours(planned - limit);
+  if (!difference) return `At ${kind} (0 h)`;
+  return `${difference > 0 ? 'Over' : 'Under'} ${kind} by ${formatHours(Math.abs(difference))} h`;
+}

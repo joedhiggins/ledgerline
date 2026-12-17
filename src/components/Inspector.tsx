@@ -31,7 +31,7 @@ import type { DependencyType, Program, TemplateStep } from '../types';
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
 
 export function Inspector() {
-  const { layout, update, mode, setMode } = useLayout();
+  const { layout, update, mode, setMode, settingsRequest, requestSettings } = useLayout();
   const store = useStore();
   const program = store.program;
   const [tab, setTab] = useState('Details');
@@ -55,6 +55,16 @@ export function Inspector() {
     setMode('normal');
     if (!layout.inspectorOpen) update({ inspectorOpen: true });
   }
+  useEffect(() => {
+    if (!settingsRequest) return;
+    requestSettings(false);
+    if (!store.selection) {
+      show('Details');
+      const settings = panel.current?.querySelector('details.program-settings');
+      settings?.setAttribute('open', '');
+      settings?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [settingsRequest]);
   useEffect(() => {
     if (store.selection) show('Details');
   }, [store.selection]);
@@ -129,7 +139,7 @@ function ProgramForm({ program }: { program: Program }) {
   return (
     <>
       <h2>{program.name}</h2>
-      <details>
+      <details className="program-settings">
         <summary>Program settings</summary>
         <p className="muted">Select a row in the timeline or the plan list to edit it. Drag a bar to see the impact.</p>
         <label className="field">Name<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
@@ -453,7 +463,7 @@ function PersonForm({ program, id }: { program: Program; id: string }) {
       </label>
       <div className="form-actions">
         <button type="button" className="primary" onClick={() => apply(updatePerson(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }), true)}>Save person</button>
-        <button type="button" className="danger" onClick={() => { setSelection({ kind: 'person', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
+        <button type="button" className="danger" onClick={() => { setSelection({ kind: 'person', id }); openDialog({ type: 'confirm-delete' }); }}>Remove person</button>
       </div>
     </>
   );

@@ -5,6 +5,8 @@ import { clampLayout, layoutRanges, loadLayout, saveLayout, type WorkspaceLayout
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 type WorkspaceMode = 'normal' | 'focus' | 'expanded';
 const Context = createContext<{
+  settingsRequest: boolean;
+  requestSettings: (open: boolean) => void;
   target: Issue | null;
   setTarget: (target: Issue | null) => void;
   mode: WorkspaceMode;
@@ -15,6 +17,7 @@ const Context = createContext<{
 } | null>(null);
 
 export function LayoutProvider({ children }: { children: ReactNode }) {
+  const [settingsRequest, setSettingsRequest] = useState(false);
   const [target, setTarget] = useState<Issue | null>(null);
   useEffect(() => {
     if (!target) return;
@@ -39,7 +42,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   function update(patch: Partial<WorkspaceLayout>) {
     setPreferred(previous => ({ ...previous, ...patch }));
   }
-  return <Context.Provider value={{ target, setTarget, mode, setMode, layout, ranges: layoutRanges(layout, size), update }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ settingsRequest, requestSettings: setSettingsRequest, target, setTarget, mode, setMode, layout, ranges: layoutRanges(layout, size), update }}>{children}</Context.Provider>;
 }
 
 export function useLayout() {

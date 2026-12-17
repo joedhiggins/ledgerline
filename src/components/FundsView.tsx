@@ -80,7 +80,7 @@ export function FundsView() {
           </div>
         </div>
       )}
-      <div className="funds-scroll">
+      <div className="funds-scroll" role="region" aria-label="Task order funds" tabIndex={0}>
         <table className="funds-table">
           <thead>
             <tr>

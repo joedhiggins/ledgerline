@@ -1,3 +1,4 @@
+import { useLayout } from './LayoutContext';
 import { plannedHours } from '../logic/tree';
 import { useStore } from '../store';
 import { formatHours } from '../logic/format';
@@ -6,6 +7,7 @@ import { PlanRules } from './PlanRules';
 
 export function PlanEditor() {
   const { program, selection, setSelection, openDialog } = useStore();
+  const { setMode, update, requestSettings } = useLayout();
   if (!program) return null;
   return (
     <div className="plan">
@@ -25,18 +27,28 @@ export function PlanEditor() {
           New from template
         </button>
       </div>
-      {(program.presets ?? []).length > 0 && (
-        <ul className="preset-list">
-          {(program.presets ?? []).map((preset) => (
-            <li key={preset.id}>
-              <span>{preset.name}</span>
-              <button type="button" onClick={() => openDialog({ type: 'rename-preset', presetId: preset.id })}>Rename or delete</button>
-            </li>
-          ))}
-        </ul>
-      )}
       <div className="plan-scroll tree" data-testid="plan-editor">
+        <section className="tree-section">
+          <h2>Program settings</h2>
+          <button type="button" onClick={() => {
+            if (!setSelection(null)) return;
+            setMode('normal');
+            update({ inspectorOpen: true });
+            requestSettings(true);
+          }}>Edit name and summary</button> {program.name}
+        </section>
         <PlanRules />
+        <h2 className="hierarchy-title">Hierarchy</h2>
+        {(program.presets ?? []).length > 0 && (
+          <ul className="preset-list">
+            {(program.presets ?? []).map((preset) => (
+              <li key={preset.id}>
+                <span>{preset.name}</span>
+                <button type="button" onClick={() => openDialog({ type: 'rename-preset', presetId: preset.id })}>Rename or delete</button>
+              </li>
+            ))}
+          </ul>
+        )}
         <section className="tree-section">
           <h2>Task orders</h2>
           {program.taskOrders.map((taskOrder) => {
