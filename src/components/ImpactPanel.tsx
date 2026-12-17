@@ -31,7 +31,7 @@ export function ImpactPanel() {
         ) : (
           <>
             <button type="button" className="primary" data-testid="undo" onClick={undo}>Undo</button>
-            <button type="button" onClick={dismissImpact}>Dismiss</button>
+            <button type="button" data-testid="dismiss-impact" onClick={dismissImpact}>Dismiss</button>
           </>
         )}
       </div>
@@ -70,6 +70,7 @@ export function ImpactPanel() {
       )}
       {impact && <div className="impact-grid">
         <div>
+          <p>Change · {impact.hoursDelta} h · {formatMoney(impact.costDelta)} forecast cost · {impact.warnings.filter(w => w.kind === 'over-allocation' && w.introduced).length} new overloads · {impact.resolved.length} cleared</p>
           <h3>Conflicts</h3>
           {conflicts.length === 0 ? (
             <p className="muted">Nothing falls outside a period of performance, no ceiling was crossed, and nobody newly went over 100%.</p>

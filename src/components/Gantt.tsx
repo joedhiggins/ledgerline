@@ -135,7 +135,7 @@ function monthEnd(iso: string): string {
 
 export function Gantt() {
   const { layout: { labelWidth }, mode, setMode, target } = useLayout();
-  const { program, activeDraft, planFile, selection: savedSelection, setSelection: select, setStatus, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const { program, activeDraft, planFile, selection: savedSelection, setSelection: select, setStatus, impact, showPrevious, pendingMove, stageMove, cancelMove, confirmMove } = useStore();
   const focused = mode === 'focus';
   const [localSelection, setLocalSelection] = useState<Selection | null>(null);
   useEffect(() => {
@@ -360,7 +360,7 @@ export function Gantt() {
     event.stopPropagation();
     scroller.focus({ preventScroll: true });
     if (!setSelection({ kind, id })) return;
-    const baseDelta = pendingMove && pendingMove.kind === kind && pendingMove.id === id ? pendingMove.delta : 0;
+    const baseDelta = !activeDraft && pendingMove && pendingMove.kind === kind && pendingMove.id === id ? pendingMove.delta : 0;
     const pointerId = event.pointerId;
     const originScrollLeft = scroller.scrollLeft;
     const originScrollTop = scroller.scrollTop;
@@ -390,12 +390,16 @@ export function Gantt() {
         delta = next;
         const total = baseDelta + delta;
         if (total === 0) cancelMove();
-        else stageMove({ kind, id, delta: total });
+        else stageMove({ kind, id, delta: total }, true);
       }
     };
     const finish = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId || stopped) return;
       end();
+      // In a draft, a drag goes straight into the draft as one undo step and
+      // the impact readout opens in its Undo / Dismiss state. The committed
+      // plan keeps the explicit Confirm / Cancel step.
+      if (activeDraft && delta !== 0) confirmMove();
     };
     const end = () => {
       if (stopped) return;
@@ -422,8 +426,9 @@ export function Gantt() {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       const delta = event.key === 'ArrowRight' ? step : -step;
-      const base = pendingMove && pendingMove.kind === selection.kind && pendingMove.id === selection.id ? pendingMove.delta : 0;
+      const base = !activeDraft && pendingMove && pendingMove.kind === selection.kind && pendingMove.id === selection.id ? pendingMove.delta : 0;
       stageMove({ kind: selection.kind, id: selection.id, delta: base + delta });
+      if (activeDraft) confirmMove();
     }
   }
 

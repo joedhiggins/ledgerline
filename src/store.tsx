@@ -1,3 +1,4 @@
+import type { Snapshot } from './logic/snapshots';
 import { uid } from './logic/format';
 import { recordDecision } from './logic/ai/context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -8,7 +9,6 @@ import {
   applyDraftEdits,
   createPlanDraft,
   draftIsStale,
-  draftReviewTier,
   editsFromPlans,
   materializeDraft,
   planFile,
@@ -39,6 +39,8 @@ export type Selection =
 
 export type DialogState =
   | { type: 'confirm-new-plan' | 'shortcuts' | 'storage' | 'diagnostics' }
+  | { type: 'versions' }
+  | { type: 'export-plan' }
   | { type: 'none' }
   | { type: 'add-project'; taskOrderId?: string }
   | { type: 'add-task-order' }
@@ -51,7 +53,7 @@ export type DialogState =
   | { type: 'confirm-clear' }
   | { type: 'confirm-load-sample' }
   | { type: 'confirm-delete' }
-  | { type: 'confirm-import'; program: Program; filename: string }
+  | { type: 'confirm-import'; program: Program; filename: string; snapshots?: Snapshot[]; historyOnly?: boolean }
   | { type: 'message'; title: string; message: string };
 
 /** Full plan compare. `pendingApply` asks before writing a stale draft onto the committed plan. */
@@ -105,7 +107,7 @@ interface StoreValue {
   shiftProject: (projectId: string, delta: number) => void;
   shiftDeliverable: (deliverableId: string, delta: number) => void;
   pendingMove: MoveSpec | null;
-  stageMove: (move: Pick<MoveSpec, 'kind' | 'id' | 'delta'> & Partial<Pick<MoveSpec, 'taskPatch' | 'deliverablePatch'>>) => void;
+  stageMove: (move: Pick<MoveSpec, 'kind' | 'id' | 'delta'> & Partial<Pick<MoveSpec, 'taskPatch' | 'deliverablePatch'>>, continuing?: boolean) => void;
   setMoveMode: (mode: MoveMode) => void;
   setIncludeOtherProjects: (include: boolean) => void;
   confirmMove: () => void;
@@ -123,6 +125,8 @@ interface StoreValue {
   confirmApplyDraft: (options?: { confirmed?: boolean }) => void;
   acceptDraftEdit: (draftId: string, editIds: string[], options?: { confirmed?: boolean }) => void;
   rejectDraftEdit: (draftId: string, editIds: string[]) => void;
+  restoreSnapshot: (item: Snapshot) => void;
+  compareSnapshots: (item: Snapshot, other?: Snapshot) => void;
   openDraftCompare: (id: string) => void;
   compareWithProgram: (program: Program, label: string) => void;
   closeCompare: () => void;
@@ -271,7 +275,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [checkpoint, publish],
   );
 
+  const confirmMove = useCallback(() => {
+    const current = workingRef.current;
+    const pending = pendingRef.current;
+    if (!current || !pending) return;
+    pendingRef.current = null;
+    setPendingMove(null);
+    if (pending.delta) apply(applyMove(current, pending), Boolean(pending.taskPatch || pending.deliverablePatch));
+  }, [apply]);
+
+  const commitPendingMoveIfDraft = useCallback(() => {
+    if (fileRef.current?.activeDraftId) confirmMove();
+  }, [confirmMove]);
+
   const undo = useCallback(() => {
+    commitPendingMoveIfDraft();
     if (!canLeaveDetails()) return;
     const current = fileRef.current;
     const items = pastRef.current;
@@ -284,9 +302,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCompareView(null);
     setReviewDraftId(null);
     setStatus('Undid the last change.');
-  }, [publish, rememberHistory]);
+  }, [publish, rememberHistory, commitPendingMoveIfDraft]);
 
   const redo = useCallback(() => {
+    commitPendingMoveIfDraft();
     if (!canLeaveDetails()) return;
     const current = fileRef.current;
     const items = futureRef.current;
@@ -299,7 +318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCompareView(null);
     setReviewDraftId(null);
     setStatus('Redid the change.');
-  }, [publish, rememberHistory]);
+  }, [publish, rememberHistory, commitPendingMoveIfDraft]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -369,40 +388,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       compareView,
       revision,
       view,
-      setView,
+      setView: next => { commitPendingMoveIfDraft(); setView(next); },
       selection,
       detailsDirty,
       setSelection: next => {
+        commitPendingMoveIfDraft();
         if ((next?.id !== selection?.id || next?.kind !== selection?.kind) && !canLeaveDetails()) return false;
         setSelection(next && { ...next });
         return true;
       },
       impact: previewImpact ?? impact,
       pendingMove,
-      stageMove: (move) => {
-        setPendingMove((current) => ({
-          kind: move.kind,
-          id: move.id,
-          delta: move.delta,
-          mode: current && current.kind === move.kind && current.id === move.id ? current.mode : 'dependents',
-          includeOtherProjects: current && current.kind === move.kind && current.id === move.id ? current.includeOtherProjects : false,
-          ...(move.taskPatch ? { taskPatch: move.taskPatch } : current && current.kind === move.kind && current.id === move.id && current.taskPatch ? { taskPatch: current.taskPatch } : {}),
-          ...(move.deliverablePatch ? { deliverablePatch: move.deliverablePatch } : current && current.kind === move.kind && current.id === move.id && current.deliverablePatch ? { deliverablePatch: current.deliverablePatch } : {}),
-        }));
+      stageMove: (move, continuing) => {
+        if (!continuing) commitPendingMoveIfDraft();
+        const current = pendingRef.current;
+        const same = current && current.kind === move.kind && current.id === move.id;
+        pendingRef.current = {
+          mode: 'dependents',
+          includeOtherProjects: false,
+          ...(same ? current : {}),
+          ...move,
+        };
+        setPendingMove(pendingRef.current);
       },
       setMoveMode: (mode) => setPendingMove((current) => (current ? { ...current, mode } : current)),
       setIncludeOtherProjects: (include) => setPendingMove((current) => (current ? { ...current, includeOtherProjects: include } : current)),
-      confirmMove: () => {
-        const current = workingRef.current;
-        const pending = pendingRef.current;
-        if (!current || !pending || pending.delta === 0) {
-          setPendingMove(null);
-          return;
-        }
-        apply(applyMove(current, pending), Boolean(pending.taskPatch || pending.deliverablePatch));
+      confirmMove,
+      cancelMove: () => {
+        pendingRef.current = null;
         setPendingMove(null);
       },
-      cancelMove: () => setPendingMove(null),
       dismissImpact: () => {
         setPendingMove(null);
         setImpact(null);
@@ -411,11 +426,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setShowPrevious,
       saved, setStatus, status,
       clearStatus: () => setStatus(null),
-      canUndo: past.length > 0,
+      canUndo: past.length > 0 || Boolean(file?.activeDraftId && pendingMove),
       canRedo: future.length > 0,
       undo,
       redo,
       loadSample: () => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         publish({ ...structuredClone(sampleProgram), planId: uid('plan') });
         resetHistory();
@@ -424,6 +440,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setDialog({ type: 'none' });
       },
       replaceProgram: (next, message) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         publish(next.planId ? next : { ...next, planId: uid('plan') });
         resetHistory();
@@ -431,33 +448,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setDialog({ type: 'none' });
       },
       clearLocal: () => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
-        clearStoredProgram();
+        try {
+          clearStoredProgram();
+        } catch {
+          setDialog({ type: 'message', title: 'Could not clear local data', message: 'Check browser storage permissions and try again.' });
+          return;
+        }
         publish(null);
         resetHistory();
         setStatus('Cleared the plan stored in this browser.');
         setDialog({ type: 'none' });
       },
-      apply,
+      apply: (mutation, fromDetails) => {
+        const before = workingRef.current;
+        commitPendingMoveIfDraft();
+        const after = workingRef.current;
+        if (before && after && before !== after) {
+          const merged = applyDraftEdits(after, editsFromPlans(before, mutation.program));
+          if (!merged.ok) {
+            setDialog({ type: 'message', title: 'Could not keep that edit', message: merged.errors.join(' ') });
+            return;
+          }
+          mutation = { ...mutation, program: merged.program };
+        }
+        apply(mutation, fromDetails);
+      },
       shiftTasks: (ids, delta) => {
+        commitPendingMoveIfDraft();
         const current = workingRef.current;
         if (!current) return;
         apply(shiftTasksMutation(current, ids, delta));
       },
       shiftProject: (projectId, delta) => {
+        commitPendingMoveIfDraft();
         const current = workingRef.current;
         if (!current) return;
         apply(shiftProjectMutation(current, projectId, delta));
       },
       shiftDeliverable: (deliverableId, delta) => {
+        commitPendingMoveIfDraft();
         const current = workingRef.current;
         if (!current) return;
         apply(shiftDeliverableMutation(current, deliverableId, delta));
       },
       dialog,
-      openDialog: setDialog,
+      openDialog: next => { commitPendingMoveIfDraft(); setDialog(next); },
       closeDialog: () => setDialog({ type: 'none' }),
       createDraft: () => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         if (!current) return;
@@ -474,6 +514,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(null);
       },
       renameDraft: (id, name) => {
+        commitPendingMoveIfDraft();
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         const trimmed = name.trim();
@@ -485,6 +526,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         publish(planFile(stripPlanEnvelope(current), drafts, current.activeDraftId));
       },
       switchDraft: (id) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         if (!current) return;
@@ -497,10 +539,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setStatus(id ? 'Showing the draft. The committed plan is unchanged.' : 'Showing the committed plan.');
       },
       discardDraft: (id) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
-        if (!draft) return;
+        if (!draft || !window.confirm(`Discard “${draft.name}” and all its changes?`)) return;
         if (current?.planId) recordDecision(current.planId, id, 'discarded');
         replaceDraft(id, null, `Discarded ${draft.name}.`);
         setReviewDraftId((open) => (open === id ? null : open));
@@ -508,56 +551,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(null);
       },
       reviewDraft: (id) => {
+        commitPendingMoveIfDraft();
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!current || !draft) return;
-        if (draftReviewTier(draft) === 'large') {
-          const applied = materializeDraft(draft);
-          if (!applied.ok) {
-            setDialog({ type: 'message', title: 'Could not read that draft', message: applied.errors.join(' ') });
-            return;
-          }
-          setReviewDraftId(null);
-          setCompareView({
-            title: `Compare committed plan with ${draft.name}`,
-            leftLabel: 'Committed plan',
-            rightLabel: draft.name,
-            left: stripPlanEnvelope(current),
-            right: applied.program,
-            draftId: draft.id,
-            pendingApply: false,
-            note: 'This draft has enough changes to open the full compare. A date slide still uses the compact review.',
-          });
-          return;
-        }
         setReviewDraftId(id);
       },
-      closeReview: () => setReviewDraftId(null),
+      closeReview: () => {
+        commitPendingMoveIfDraft();
+        setReviewDraftId(null);
+      },
       applyActiveDraft: (options) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === current.activeDraftId);
         if (!current || !draft) return;
         if (draftConfirmReasons(draft).length > 0 && !options?.confirmed) {
-          if (draftReviewTier(draft) === 'large') {
-            const applied = materializeDraft(draft);
-            if (applied.ok) {
-              setReviewDraftId(null);
-              setCompareView({
-                title: `Compare committed plan with ${draft.name}`,
-                leftLabel: 'Committed plan',
-                rightLabel: draft.name,
-                left: stripPlanEnvelope(current),
-                right: applied.program,
-                draftId: draft.id,
-                pendingApply: false,
-                note: 'Confirm the removal or the large date slide before applying.',
-              });
-            }
-          } else {
-            setCompareView(null);
-            setReviewDraftId(draft.id);
-          }
+          setCompareView(null);
+          setReviewDraftId(draft.id);
           setStatus('Confirm the removal or the large date slide in the review before applying.');
           return;
         }
@@ -602,6 +614,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(meaningful ? report : null);
       },
       confirmApplyDraft: (options) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const view = compareView;
@@ -621,6 +634,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(report.warnings.length > 0 || report.moves.length > 0 ? report : null);
       },
       acceptDraftEdit: (draftId, editIds, options) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
@@ -641,6 +655,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(null);
       },
       rejectDraftEdit: (draftId, editIds) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
@@ -649,11 +664,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         replaceDraft(draftId, rejectDraftChanges(draft, editIds), 'Rejected the change.');
         setImpact(null);
       },
+      restoreSnapshot: item => {
+        const current = fileRef.current;
+        if (!current || !canLeaveDetails()) return;
+        writeFile(planFile({ ...item.plan, planId: current.planId ?? item.plan.planId }, current.drafts ?? []), `Restored ${item.name}.`);
+        setSelection(null);
+        setReviewDraftId(null);
+        setImpact(null);
+        setDialog({ type: 'none' });
+      },
+      compareSnapshots: (item, other) => {
+        const current = fileRef.current;
+        if (!current) return;
+        const rightLabel = other?.name ?? 'Committed plan';
+        setCompareView({
+          title: `Compare ${item.name} with ${rightLabel}`,
+          leftLabel: item.name, rightLabel,
+          left: item.plan, right: other?.plan ?? stripPlanEnvelope(current),
+          pendingApply: false,
+        });
+        setDialog({ type: 'none' });
+      },
       openDraftCompare: (id) => {
+        commitPendingMoveIfDraft();
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!current || !draft) return;
-        const applied = materializeDraft(draft);
+        const applied = applyDraftEdits(current, draft.edits);
         if (!applied.ok) {
           setDialog({ type: 'message', title: 'Could not compare that draft', message: applied.errors.join(' ') });
           return;
@@ -670,6 +707,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       compareWithProgram: (other, label) => {
+        commitPendingMoveIfDraft();
         const current = fileRef.current;
         const open = workingRef.current;
         if (!current || !open) return;
@@ -685,8 +723,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           note: 'The file stays on this computer. The open plan is not replaced.',
         });
       },
-      closeCompare: () => setCompareView(null),
+      closeCompare: () => {
+        commitPendingMoveIfDraft();
+        setCompareView(null);
+      },
       setDraftEdits: (draftId, edits) => {
+        commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
@@ -707,6 +749,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       isCurrentRevision: (expected) => revisionRef.current === expected,
       saveAiDraft: (draft, expected) => {
+        commitPendingMoveIfDraft();
         const current = fileRef.current;
         if (!current || revisionRef.current !== expected || !canLeaveDetails()) return null;
         const drafts = (current.drafts ?? []).some((item) => item.id === draft.id)
@@ -716,7 +759,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return revisionRef.current;
       },
     }),
-    [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, saved, status, undo, view, writeFile],
+    [apply, commitPendingMoveIfDraft, confirmMove, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, saved, status, undo, view, writeFile],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

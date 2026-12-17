@@ -1,3 +1,4 @@
+import { parseSnapshots } from './logic/snapshots';
 import { ViewBody } from './components/Zoom';
 import { LayoutProvider, useLayout } from './components/LayoutContext';
 import { DEFAULT_LAYOUT } from './logic/layout';
@@ -132,10 +133,14 @@ function Shell() {
 
   async function openFile(file: File) {
     try {
-      const parsed = validatePlanFile(await readJsonFile(file));
+      const raw = await readJsonFile(file);
+      const snapshots = raw && typeof raw === 'object' && 'snapshots' in raw ? parseSnapshots(raw.snapshots) : undefined;
+      const historyOnly = !!snapshots && Object.keys(raw as object).length === 1;
+      const parsed = historyOnly ? store.planFile : validatePlanFile(raw);
+      if (!parsed) throw new Error('Open a plan before importing history.');
       const message = `Loaded ${file.name}. Stored only in this browser.`;
-      if ((store.planFile?.drafts?.length ?? 0) > 0) {
-        store.openDialog({ type: 'confirm-import', program: parsed, filename: file.name });
+      if (snapshots || (store.planFile?.drafts?.length ?? 0) > 0) {
+        store.openDialog({ type: 'confirm-import', program: parsed, filename: file.name, snapshots, historyOnly });
         return;
       }
       store.replaceProgram(parsed, message);
@@ -153,18 +158,6 @@ function Shell() {
   function requestSample() {
     if (store.program) store.openDialog({ type: 'confirm-load-sample' });
     else store.loadSample();
-  }
-
-  function exportJson() {
-    if (!store.planFile) return;
-    const filename = `ledgerline-${slugFile(store.planFile.name)}.json`;
-    try {
-      downloadText(filename, `${JSON.stringify(store.planFile, null, 2)}\n`, 'application/json');
-      logDiagnostic(`Exported JSON as ${filename}.`, 'info');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'unknown error';
-      logDiagnostic(`Export JSON failed. ${message}`, 'error');
-    }
   }
 
   function exportCsv() {
@@ -203,7 +196,8 @@ function Shell() {
           { label: 'New plan', run: () => store.program ? store.openDialog({ type: 'confirm-new-plan' }) : newPlan() },
           { label: 'Open plan…', run: () => fileRef.current?.click() },
           { label: 'Import people CSV…', disabled, run: () => store.openDialog({ type: 'import-people' }) },
-          { label: 'Export plan (JSON)', disabled, testId: 'export-json', run: exportJson },
+          { label: 'Export plan (JSON)', disabled, testId: 'export-json', run: () => store.openDialog({ type: 'export-plan' }) },
+          { label: 'Saved versions', disabled, testId: 'saved-versions', run: () => store.openDialog({ type: 'versions' }) },
           { label: 'Export people CSV', disabled, testId: 'export-csv', run: exportCsv },
           { label: 'Compare with file…', disabled, run: () => document.querySelector<HTMLInputElement>('[data-testid="compare-file"]')?.click() },
           { label: 'Program settings', disabled, run: () => store.setView('plan') },

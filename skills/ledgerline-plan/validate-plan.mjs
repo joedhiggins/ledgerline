@@ -10,6 +10,7 @@ function isObject(value) {
 
 function resolve(schema, root) {
   if (!schema || !schema.$ref) return schema;
+  if (schema.$ref === '#') return root;
   const parts = schema.$ref.replace(/^#\//, '').split('/');
   let node = root;
   for (const part of parts) node = node?.[part];
@@ -48,6 +49,10 @@ function check(value, schema, root, pointer, errors) {
     return;
   }
   if (typeof value === 'string') {
+    if (rule.format === 'date-time' && (
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value.slice(0, 10)).toISOString().slice(0, 10) !== value.slice(0, 10)
+    )) errors.push(`${pointer} must be an ISO date-time`);
     if (rule.minLength !== undefined && value.length < rule.minLength) errors.push(`${pointer} must not be empty`);
     if (rule.pattern && !new RegExp(rule.pattern).test(value)) errors.push(`${pointer} has the wrong format`);
   }
@@ -126,7 +131,18 @@ function checkDraftEnvelope(data, schema, errors) {
 
 export function validatePlan(data, schema = JSON.parse(readFileSync(schemaPath, 'utf8'))) {
   const errors = [];
-  check(data, schema, schema, 'plan', errors);
+  const historyOnly = isObject(data) && Object.keys(data).length === 1 && Object.hasOwn(data, 'snapshots');
+  check(data, historyOnly ? schema.$defs.snapshotHistory : schema, schema, 'plan', errors);
+  if (Array.isArray(data?.snapshots)) {
+    data.snapshots.forEach((item, index) => {
+      if (!isObject(item?.plan)) return;
+      const nested = [];
+      if ('snapshots' in item.plan) nested.push('plan must not contain nested snapshots');
+      checkPlanRuleConsistency(item.plan, nested);
+      checkDraftEnvelope(item.plan, schema, nested);
+      for (const error of nested) errors.push(`plan.snapshots[${index}].${error}`);
+    });
+  }
   checkPlanRuleConsistency(data, errors);
   checkDraftEnvelope(data, schema, errors);
   return errors;

@@ -103,3 +103,14 @@ test('a v2 export can carry a nonempty planId', () => {
   assert.deepEqual(validatePlan({ ...plan, schemaVersion: 2, planId: 'plan-example' }), []);
   assert.ok(validatePlan({ ...plan, schemaVersion: 2, planId: '' }).length);
 });
+
+test('saved versions validate in plans and standalone history', () => {
+  const plan = JSON.parse(readFileSync(path.join(here, 'example-plan.json'), 'utf8'));
+  const item = { name: 'Harrow baseline', timestamp: '2026-06-20T14:00:00Z', plan };
+  assert.deepEqual(validatePlan({ ...plan, snapshots: [item] }), []);
+  assert.deepEqual(validatePlan({ snapshots: [item] }), []);
+  for (const change of [{ name: ' ' }, { timestamp: '2026-02-30T14:00:00Z' }, { timestamp: 'today' },
+    { note: 3 }, { plan: {} }, { plan: { ...plan, snapshots: [] } }]) {
+    assert.ok(validatePlan({ ...plan, snapshots: [{ ...item, ...change }] }).length);
+  }
+});

@@ -272,6 +272,9 @@ async function checkOrigin(cdp, url, { edit }) {
 
     const exported = await evaluate(cdp, sessionId, `(async () => {
       document.querySelector('[data-testid=export-json]').click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (document.querySelector('[data-testid=include-snapshots]').checked) throw new Error('History must be opt-in');
+      document.querySelector('.modal button.primary').click();
       const blob = window.__blobs.at(-1);
       if (!blob) return null;
       return blob.text();

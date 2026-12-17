@@ -7,6 +7,7 @@ import { dailyCapacityHours } from '../logic/people';
 import { weeklyCapacityFromDaily } from '../logic/people';
 import { formatHours, formatPercent, uid } from '../logic/format';
 import { overAllocatedPeople } from '../logic/load';
+import { detailsDraftState } from '../logic/details-draft';
 import {
   addDeliverable,
   deleteDeliverable,
@@ -92,7 +93,7 @@ export function Inspector() {
         </>
       )}
       <div hidden={tab !== 'Draft Review'}>
-        <DraftReview onClose={() => show('Details')} />
+        {tab === 'Draft Review' && <DraftReview onClose={() => show('Details')} />}
       </div>
       <div hidden={tab !== 'Compare'}>
         <button className="expand" onClick={() => setMode(expanded ? 'normal' : 'expanded')}>
@@ -116,14 +117,27 @@ export function Inspector() {
 function useDraft<T>(value: T | null, token: string): [T | null, (next: T) => void] {
   const { detailsDirty } = useStore();
   const [draft, setDraft] = useState(value);
-  useEffect(() => {
-    detailsDirty.current = JSON.stringify(value) !== JSON.stringify(draft);
-    return () => { detailsDirty.current = false; };
-  }, [draft, value, detailsDirty]);
+  // Baseline is the value the form was last synced to. Only edits the user
+  // typed (draft differs from baseline) count as dirty; outside changes such
+  // as a staged drag preview or an auto-kept move re-sync an untouched form.
+  const baseline = useRef(JSON.stringify(value));
   const latest = useRef(value);
   latest.current = value;
+  const valueKey = JSON.stringify(value);
+  const { dirty: touched, resync } = detailsDraftState(JSON.stringify(draft), baseline.current, valueKey);
+  useEffect(() => {
+    detailsDirty.current = touched;
+    return () => { detailsDirty.current = false; };
+  }, [touched, detailsDirty]);
+  useEffect(() => {
+    if (!resync) return;
+    baseline.current = valueKey;
+    setDraft(latest.current ? structuredClone(latest.current) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valueKey]);
   useEffect(() => {
     const next = latest.current;
+    baseline.current = JSON.stringify(next);
     setDraft(next ? structuredClone(next) : null);
   }, [token]);
   return [draft, setDraft];

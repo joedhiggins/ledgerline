@@ -164,6 +164,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   background: white;
 }
 .draft-switch { display: inline-flex; gap: 6px; align-items: center; }
+.draft-switch select { max-width: 220px; }
+.review-summary { background: var(--brass-soft); padding: 10px; border-radius: 4px; }
+.review-summary p, .review-summary details { margin: 6px 0; }
 .compare-modal { width: min(980px, calc(100vw - 32px)); max-height: min(860px, calc(100vh - 48px)); }
 .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .compare-scroll { max-height: 420px; overflow: auto; }
@@ -818,3 +821,25 @@ button:enabled:hover { border-color: var(--teal); }
 .hierarchy-title { margin: 16px 16px 0; font-size: 16px; }
 .rule-card summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rule-card details[open] summary { margin-bottom: 10px; }
+
+.versions, .versions form label { display: grid; gap: 10px; }
+.versions { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.versions form label { gap: 4px; margin-bottom: 8px; }
+.versions article { border-top: 1px solid var(--line); padding-top: 10px; }
+.versions article p { white-space: pre-wrap; margin: 5px 0; }
+.versions meter { display: block; width: 100%; }
+.version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.version-actions input { width: 54px; }
+.version-actions select { max-width: 100%; }
+
+/* Draft Review / Compare mini timeline: keep markers inside their track. */
+.draft-timeline { display: grid; gap: 4px; font-size: 12px; margin: 8px 0; }
+.draft-timeline > p { margin: 0 0 4px; }
+.draft-track { display: grid; grid-template-columns: minmax(90px, 40%) 1fr; align-items: center; gap: 8px; }
+.draft-track > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-track > div { position: relative; height: 16px; background: rgba(127, 127, 127, 0.12); border-radius: 3px; overflow: hidden; }
+.draft-track .bar { position: absolute; top: 3px; height: 10px; min-width: 3px; padding: 0; margin: 0; border-radius: 2px; box-shadow: none; }
+.draft-track .bar.ghost { top: 2px; height: 12px; background: transparent; border: 1px dashed #6b7280; }
+.draft-track .diamond { position: absolute; top: 3px; width: 9px; height: 9px; margin-left: -4px; transform: rotate(45deg); background: #8a5a12; }
+.draft-track .diamond.ghost { background: transparent; border: 1px dashed #6b7280; }
+
