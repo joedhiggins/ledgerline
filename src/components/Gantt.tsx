@@ -1,4 +1,5 @@
 import { timelineChanges } from './DraftTimeline';
+import { printScale } from '../logic/print';
 import { dayShading } from './dayShading';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
@@ -141,6 +142,35 @@ export function Gantt() {
     : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [timelineView, setTimelineView] = useState({ scrollLeft: 0, width: 0 });
+  useEffect(() => {
+    const media = window.matchMedia('print');
+    function prepare() {
+      const scroller = scrollRef.current;
+      const canvas = scroller?.querySelector<HTMLElement>('.gantt-canvas');
+      if (!scroller || !canvas) return;
+      const width = canvas.scrollWidth;
+      // Before print layout takes effect, assume landscape Letter at 96 CSS px/in.
+      const page = media.matches ? document.body.clientWidth : (11 - 0.8) * 96;
+      scroller.style.setProperty('--print-width', width + 'px');
+      scroller.style.setProperty('--print-scale', String(printScale(width, page)));
+    }
+    function clear() {
+      scrollRef.current?.style.removeProperty('--print-width');
+      scrollRef.current?.style.removeProperty('--print-scale');
+    }
+    function change() {
+      if (media.matches) prepare();
+      else clear();
+    }
+    window.addEventListener('beforeprint', prepare);
+    window.addEventListener('afterprint', clear);
+    media.addEventListener('change', change);
+    return () => {
+      window.removeEventListener('beforeprint', prepare);
+      window.removeEventListener('afterprint', clear);
+      media.removeEventListener('change', change);
+    };
+  }, []);
   const pxRef = useRef(pxPerDay);
   const didScroll = useRef(false);
   const dragCleanup = useRef<(() => void) | null>(null);
@@ -675,13 +705,14 @@ function ProjectBar({
             className={`lane-shell ${selectedId === segment.id ? 'moved' : ''}`}
             data-testid={`lane-task-${segment.id}`}
             style={{ left: left + segment.left, width: segment.width, top: laneTop(lane), height: LANE_PITCH - 4, background: segment.color }}
+            title={`${segment.name} · ${segment.cycle}`}
+            onClick={() => onSelectTask(segment.id)}
           >
             <button
               type="button"
               className="lane-hit"
               data-cycle={segment.cycle}
               title={`${segment.name} · ${segment.cycle}`}
-              onMouseEnter={() => onSelectTask(segment.id)}
               onClick={() => onSelectTask(segment.id)}
             />
             {label && (
@@ -747,12 +778,13 @@ function OrderSummary({
             className={`lane-shell project-summary ${selectedId === item.project.id ? 'moved' : ''}`}
             data-testid={`lane-project-${item.project.id}`}
             style={{ left, width, top: laneTop(lane), height: LANE_PITCH - 4 }}
+            title={item.project.name}
+            onClick={() => onSelectProject(item.project.id)}
           >
             <button
               type="button"
               className="lane-hit"
               title={item.project.name}
-              onMouseEnter={() => onSelectProject(item.project.id)}
               onClick={() => onSelectProject(item.project.id)}
             >
               <span className="segments" aria-hidden="true">

@@ -1,4 +1,4 @@
-import { isIsoDate, taskEnd } from '../dates';
+import { isIsoDate, taskEnd, todayIso } from '../dates';
 import {
   createPlanDraft,
   draftReviewTier,
@@ -10,7 +10,7 @@ import {
   type PlanDraft,
 } from '../draft';
 import { autoHours, resolveCycle, isTaskCycle, WORKDAY_RULE } from '../cycle';
-import { taskOrderFigures } from '../funds';
+import { applyFundsEdit, baselineFigures, previousSunday, taskOrderFigures, type FundsEdit } from '../funds';
 import { uid } from '../format';
 import { analyzeImpact, type ImpactReport } from '../impact';
 import { loadPercent, personWeekLoads, timelineWeeks } from '../load';
@@ -256,15 +256,17 @@ export const TOOLS: ToolDefinition[] = [
     fundedHours: num('Funded hours.'),
     funds: {
       type: 'object',
-      description: 'Funds status. Omit to leave it unchanged.',
+      description: 'Funds edits. Omit to leave funds unchanged. Send only the fields to change: ceiling, fee, expended, asOf. Spendable = ceiling - fee; projected balance = spendable - expended - forecast after the baseline date.',
       properties: {
-        fundedCost: num('Funded cost.'),
-        fundedFee: num('Funded fee.'),
-        invoiced: num('Invoiced.'),
-        incurredNotBilled: num('Incurred and not billed.'),
-        asOf: str('Sunday before the report, YYYY-MM-DD.'),
+        ceiling: num('Ceiling (funded cost plus fee).'),
+        fee: num('Fee.'),
+        expended: num('Expended as of the baseline date (invoiced plus incurred not billed).'),
+        asOf: str('Baseline as-of date, YYYY-MM-DD. Forecast counts assigned hours after this date.'),
+        fundedCost: num('Legacy: funded cost (spendable). Use ceiling instead.'),
+        fundedFee: num('Legacy: funded fee. Use fee instead.'),
+        invoiced: num('Legacy: invoiced.'),
+        incurredNotBilled: num('Legacy: incurred and not billed.'),
       },
-      required: ['fundedCost', 'fundedFee', 'invoiced', 'incurredNotBilled', 'asOf'],
     },
   }, ['taskOrderId']),
   fn('remove_task_order', 'Remove a task order. The review requires an extra confirm. Writes a draft.', { taskOrderId: str('Task order id.') }, ['taskOrderId']),
@@ -631,7 +633,19 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
         fundedHours: taskOrder.fundedHours,
         plannedHours: sumHours(taskOrder.projects.flatMap((project) => project.tasks)),
         funds: figures
-          ? { total: figures.total, invoiced: figures.invoiced, balance: figures.balance, forecast: figures.forecast, projected: figures.projected, asOf: taskOrder.funds?.asOf }
+          ? (() => {
+            const b = baselineFigures(working, taskOrder);
+            return {
+              asOf: b.asOf,
+              ceiling: b.ceiling,
+              fee: b.fee,
+              spendable: b.spendable,
+              expended: b.expended,
+              remaining: b.remaining,
+              forecastAfter: b.forecastAfter,
+              projected: b.projected,
+            };
+          })()
           : null,
         projects: taskOrder.projects.map((project) => ({
           id: project.id,
@@ -1115,6 +1129,7 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
     case 'set_task_order': {
       const taskOrderId = text(args, 'taskOrderId');
       if (!taskOrderId || !findTaskOrder(working, taskOrderId)) return fail(session, 'Task order was not found.');
+      const taskOrder = findTaskOrder(working, taskOrderId)!;
       const patch: Parameters<typeof updateTaskOrder>[2] = {};
       for (const key of ['number', 'title', 'pws', 'popStart', 'popEnd'] as const) {
         const value = text(args, key);
@@ -1126,9 +1141,28 @@ export function executeTool(session: AiSession, name: string, rawArgs: unknown):
       if (args.ceilingHours !== undefined) patch.ceilingHours = numberOf(args, 'ceilingHours') ?? -1;
       if (args.fundedHours !== undefined) patch.fundedHours = numberOf(args, 'fundedHours') ?? -1;
       if (args.funds !== undefined) {
-        const funds = parseFunds(args.funds);
-        if (!funds) return fail(session, 'funds needs amounts and an asOf date.');
-        patch.funds = funds;
+        const record = asRecord(args.funds);
+        if (!record) return fail(session, 'funds must be an object.');
+        const legacy = ['fundedCost', 'fundedFee', 'invoiced', 'incurredNotBilled'];
+        if (legacy.some((key) => record[key] !== undefined)) {
+          const funds = parseFunds(args.funds);
+          if (!funds) return fail(session, 'Legacy funds needs fundedCost, fundedFee, invoiced, incurredNotBilled, and an asOf date. Prefer ceiling, fee, expended, and asOf.');
+          patch.funds = funds;
+        } else {
+          const edit: FundsEdit = {};
+          for (const key of ['ceiling', 'fee', 'expended'] as const) {
+            if (record[key] === undefined) continue;
+            const value = record[key];
+            if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fail(session, `${key} must be zero or more.`);
+            edit[key] = value;
+          }
+          if (record.asOf !== undefined) {
+            if (typeof record.asOf !== 'string' || !isIsoDate(record.asOf)) return fail(session, 'asOf must be YYYY-MM-DD.');
+            edit.asOf = record.asOf;
+          }
+          if (Object.keys(edit).length === 0) return fail(session, 'funds needs at least one of ceiling, fee, expended, or asOf.');
+          patch.funds = applyFundsEdit(taskOrder.funds, edit, previousSunday(todayIso()));
+        }
       }
       if (Object.keys(patch).length === 0) return fail(session, 'Provide a field to change.');
       return commitMutation(session, updateTaskOrder(working, taskOrderId, patch), 'Task order was not found.');

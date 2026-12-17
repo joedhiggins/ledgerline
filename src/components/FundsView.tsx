@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { formatShort } from '../logic/dates';
+import { isIsoDate, todayIso } from '../logic/dates';
 import { applyFundsImport, parseFundsText, previewFundsImport, type FundsParse, type FundsPreviewRow } from '../logic/funds-import';
-import { formatMoney, formatRatio, percentBand, taskOrderFigures, type FundsFigures } from '../logic/funds';
+import { formatMoney, formatRatio, percentBand, applyFundsEdit, baselineFigures, previousSunday, type FundsEdit } from '../logic/funds';
 import { replaceProgramFields } from '../logic/mutate';
 import { useStore } from '../store';
 
@@ -10,37 +10,15 @@ export function FundsView() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<{ name: string; parsed: FundsParse; rows: FundsPreviewRow[] } | null>(null);
   if (!program) return null;
-  const rows = program.taskOrders.map((taskOrder) => ({
-    id: taskOrder.id,
-    number: taskOrder.number,
-    title: taskOrder.title,
-    asOf: taskOrder.funds?.asOf,
-    figures: taskOrderFigures(program, taskOrder),
-  }));
-  const totals = rows.reduce(
-    (sum, row) => ({
-      fundedCost: sum.fundedCost + row.figures.fundedCost,
-      fundedFee: sum.fundedFee + row.figures.fundedFee,
-      invoiced: sum.invoiced + row.figures.invoiced,
-      incurredNotBilled: sum.incurredNotBilled + row.figures.incurredNotBilled,
-      forecast: sum.forecast + row.figures.forecast,
-    }),
-    { fundedCost: 0, fundedFee: 0, invoiced: 0, incurredNotBilled: 0, forecast: 0 },
-  );
-  const totalFigures = {
-    ...totals,
-    total: totals.fundedCost + totals.fundedFee,
-    balance: totals.fundedCost + totals.fundedFee - totals.invoiced - totals.incurredNotBilled,
-    fundedInvoiced: 0,
-    fundedExecuted: 0,
-    fundedForecasted: 0,
-    projected: 0,
+  const rows = program.taskOrders.map(order => ({ order, figures: baselineFigures(program, order) }));
+  const sum = (field: Exclude<keyof ReturnType<typeof baselineFigures>, 'asOf'>) =>
+    rows.reduce((total, row) => total + row.figures[field], 0);
+  const spendable = sum('spendable');
+  const totals = {
+    ceiling: sum('ceiling'), fee: sum('fee'), spendable, expended: sum('expended'),
+    remaining: sum('remaining'), forecastAfter: sum('forecastAfter'), projected: sum('projected'),
+    pctForecast: spendable ? (sum('expended') + sum('forecastAfter')) / spendable : 0,
   };
-  const totalBase = totalFigures.total;
-  totalFigures.fundedInvoiced = totalBase > 0 ? totals.invoiced / totalBase : 0;
-  totalFigures.fundedExecuted = totalBase > 0 ? (totals.invoiced + totals.incurredNotBilled) / totalBase : 0;
-  totalFigures.fundedForecasted = totalBase > 0 ? (totals.invoiced + totals.incurredNotBilled + totals.forecast) / totalBase : 0;
-  totalFigures.projected = totalFigures.balance - totals.forecast;
 
   return (
     <div className="funds" data-testid="funds-view">
@@ -66,8 +44,7 @@ export function FundsView() {
         />
       </div>
       <p className="muted">
-        Forecast is assigned hours after each task order's as-of Sunday, through the task end or the period of performance, whichever is earlier, times that person's fully burdened rate. There is no fee or other add-on.
-        A negative projected balance is an overrun.
+        Each task order's funds start from a baseline as-of date. Spendable is ceiling minus fee. Ledgerline subtracts what was expended as of the baseline date, then the forecast cost of assigned hours after that date (through task end or the period of performance, at each person's fully burdened rate). Only ceiling, fee, expended, and the baseline date are editable; everything else is calculated. A negative projected balance is an overrun.
       </p>
       {preview && (
         <div className="funds-preview" data-testid="funds-preview">
@@ -108,32 +85,31 @@ export function FundsView() {
           <thead>
             <tr>
               <th>Task order</th>
-              <th>As of</th>
-              <th>Funded cost</th>
-              <th>Funded fee</th>
-              <th>Total</th>
-              <th>Invoiced</th>
-              <th>Incurred not billed</th>
-              <th>Balance</th>
-              <th>Funded/Invoiced</th>
-              <th>Funded/Executed</th>
-              <th>Forecast</th>
-              <th>Funded/Forecasted</th>
+              <th>Baseline as of</th>
+              <th>Ceiling</th>
+              <th>Fee</th>
+              <th>Spendable</th>
+              <th>Expended as of baseline</th>
+              <th>Remaining</th>
+              <th>Forecast after baseline</th>
+              <th>% forecast</th>
               <th>Projected under/overrun</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.number}<div className="muted">{row.title}</div></td>
-                <td>{row.asOf ? formatShort(row.asOf) : '—'}</td>
-                <MoneyCells figures={row.figures} />
+            {rows.map(({ order, figures }) => (
+              <tr key={order.id}>
+                <td>{order.number}<div className="muted">{order.title}</div></td>
+                <MoneyCells figures={figures} number={order.number} commit={(edit) => {
+                  const funds = applyFundsEdit(order.funds, edit, previousSunday(todayIso()));
+                  const taskOrders = program.taskOrders.map(item => item === order ? { ...order, funds } : item);
+                  apply(replaceProgramFields(program, { ...program, taskOrders }, `Edited funds for ${order.number}`));
+                }} />
               </tr>
             ))}
             <tr className="totals">
               <td>Total</td>
-              <td />
-              <MoneyCells figures={totalFigures} />
+              <MoneyCells figures={totals} />
             </tr>
           </tbody>
         </table>
@@ -142,19 +118,45 @@ export function FundsView() {
   );
 }
 
-function MoneyCells({ figures }: { figures: FundsFigures }) {
+function MoneyCells({ figures, number, commit }: {
+  figures: Omit<ReturnType<typeof baselineFigures>, 'pctExpended' | 'asOf'> & { asOf?: string };
+  number?: string;
+  commit?: (edit: FundsEdit) => void;
+}) {
+  function input(field: keyof FundsEdit, label: string) {
+    const value = figures[field] ?? '';
+    if (!commit) return typeof value === 'number' ? formatMoney(value) : null;
+    return (
+      <input
+        key={field + value}
+        type={field === 'asOf' ? 'date' : 'number'}
+        step={field === 'asOf' ? 1 : 'any'}
+        aria-label={`${label} for ${number}`}
+        defaultValue={value}
+        onKeyDown={event => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        onBlur={({ currentTarget }) => {
+          const next = field === 'asOf' ? currentTarget.value : currentTarget.valueAsNumber;
+          currentTarget.value = String(value);
+          if (next === value) return;
+          if (typeof next === 'string') {
+            if (isIsoDate(next)) commit?.({ asOf: next });
+          } else if (Number.isFinite(next)) commit?.({ [field]: next });
+        }}
+      />
+    );
+  }
   return (
     <>
-      <td>{formatMoney(figures.fundedCost)}</td>
-      <td>{formatMoney(figures.fundedFee)}</td>
-      <td>{formatMoney(figures.total)}</td>
-      <td>{formatMoney(figures.invoiced)}</td>
-      <td>{formatMoney(figures.incurredNotBilled)}</td>
-      <td>{formatMoney(figures.balance)}</td>
-      <td className={`pct ${percentBand(figures.fundedInvoiced)}`}>{formatRatio(figures.fundedInvoiced)}</td>
-      <td className={`pct ${percentBand(figures.fundedExecuted)}`}>{formatRatio(figures.fundedExecuted)}</td>
-      <td>{formatMoney(figures.forecast)}</td>
-      <td className={`pct ${percentBand(figures.fundedForecasted)}`}>{formatRatio(figures.fundedForecasted)}</td>
+      <td>{input('asOf', 'Baseline as of')}</td>
+      <td>{input('ceiling', 'Ceiling')}</td>
+      <td>{input('fee', 'Fee')}</td>
+      <td>{formatMoney(figures.spendable)}</td>
+      <td>{input('expended', 'Expended')}</td>
+      <td>{formatMoney(figures.remaining)}</td>
+      <td>{formatMoney(figures.forecastAfter)}</td>
+      <td className={`pct ${percentBand(figures.pctForecast)}`}>{formatRatio(figures.pctForecast)}</td>
       <td className={figures.projected < -0.5 ? 'bad' : undefined}>{formatMoney(figures.projected)}</td>
     </>
   );

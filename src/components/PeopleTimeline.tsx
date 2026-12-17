@@ -114,6 +114,7 @@ export function PeopleTimeline() {
               width={width}
               collapsed={Boolean(collapsed[row.person.id])}
               onToggle={() => setCollapsed((current) => toggleCollapsed(current, row.person.id))}
+              selected={selection?.kind === "person" && selection.id === row.person.id}
               selectedTaskId={selection?.kind === 'task' ? selection.id : ''}
               onTask={(id) => setSelection({ kind: 'task', id })}
               onPerson={() => setSelection({ kind: 'person', id: row.person.id })}
@@ -138,6 +139,7 @@ function PersonRow({
   width,
   collapsed,
   onToggle,
+  selected,
   selectedTaskId,
   onTask,
   onPerson,
@@ -151,6 +153,7 @@ function PersonRow({
   width: number;
   collapsed: boolean;
   onToggle: () => void;
+  selected: boolean;
   selectedTaskId: string;
   onTask: (id: string) => void;
   onPerson: () => void;
@@ -171,7 +174,7 @@ function PersonRow({
     : null;
   const height = collapsed ? lanesHeight(lanes?.get(painted[0]?.task.id ?? '')?.laneCount ?? 1) : undefined;
   return (
-    <div className={`gantt-row ${collapsed ? 'collapsed' : ''}`} style={height ? { height } : undefined}>
+    <div className={`gantt-row ${selected ? 'selected' : ''} ${collapsed ? 'collapsed' : ''}`} style={height ? { height } : undefined}>
       <div className="gantt-label">
         <button type="button" className="chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${person.name}`} onClick={onToggle}>
           {collapsed ? '▸' : '▾'}
@@ -205,7 +208,6 @@ function PersonRow({
               data-testid={`person-task-${located.id}`}
               style={{ left, width: barWidth, top: collapsed ? laneTop(lane) : 8, height: collapsed ? LANE_PITCH - 4 : undefined, background: item.color }}
               title={`${located.name} · ${item.projectName} · ${item.cycle} · ${formatHours(item.hours)}h`}
-              onMouseEnter={() => onTask(located.id)}
               onClick={() => onTask(located.id)}
             >
               {barWidth > 72 ? located.name : ''}

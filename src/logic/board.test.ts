@@ -1,6 +1,7 @@
+import { printScale } from './print';
 import { describe, expect, it } from 'vitest';
 import { sampleProgram } from '../sample';
-import { fundsFigures, percentBand, previousSunday, taskOrderFigures } from './funds';
+import { applyFundsEdit, baselineFigures, forecastCost, fundsFigures, percentBand, previousSunday, taskOrderFigures } from './funds';
 import { mergePeopleCsv, parsePeopleCsv, peopleRosterCsv, previewPeopleMerge } from './people-csv';
 import { presetFromProject, projectFromPreset } from './presets';
 import { nextPxPerDay, scrollLeftAfterZoom } from './zoom';
@@ -30,7 +31,7 @@ describe('funds math', () => {
     expect(figures.fundedInvoiced).toBeCloseTo(40 / 110);
     expect(figures.fundedExecuted).toBeCloseTo(60 / 110);
     expect(figures.fundedForecasted).toBeCloseTo(140 / 110);
-    expect(figures.projected).toBe(-30);
+    expect(figures.projected).toBe(-40);
     expect(percentBand(0.84)).toBe('ok');
     expect(percentBand(0.85)).toBe('warn');
     expect(percentBand(1)).toBe('warn');
@@ -113,5 +114,44 @@ describe('people csv', () => {
     const parsed = parsePeopleCsv(csv);
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows.find((row) => row.name === 'C. Brooks')?.notes).toContain('No travel in March');
+  });
+});
+
+it('fits wide timelines without enlarging narrow ones', () => {
+  expect(printScale(2000, 800)).toBe(0.4);
+  expect(printScale(500, 800)).toBe(1);
+  for (const invalid of [0, NaN, -1, Infinity]) {
+    expect(printScale(invalid, 800)).toBe(1);
+    expect(printScale(800, invalid)).toBe(1);
+  }
+});
+
+describe('editable funds baseline', () => {
+  const asOf = '2025-01-05';
+  const funds = { fundedCost: 100, fundedFee: 10, invoiced: 25, incurredNotBilled: 15, asOf };
+
+  it('excludes fees from remaining and projected funds', () => {
+    const order = { ...sampleProgram.taskOrders[0], funds };
+    const forecastAfter = forecastCost(sampleProgram, order);
+    expect(baselineFigures(sampleProgram, order)).toEqual({
+      ceiling: 110, fee: 10, spendable: 100, expended: 40, asOf, forecastAfter,
+      remaining: 60, projected: 60 - forecastAfter, pctExpended: 0.4, pctForecast: (40 + forecastAfter) / 100,
+    });
+    expect(taskOrderFigures(sampleProgram, order).projected).toBe(60 - forecastAfter);
+  });
+
+  it('preserves ceiling on fee edits and replaces both expenditure fields on expended edits', () => {
+    expect(applyFundsEdit(funds, { fee: 30 }, asOf)).toEqual({ ...funds, fundedFee: 30, fundedCost: 80 });
+    expect(applyFundsEdit(funds, { ceiling: 90 }, asOf)).toEqual({ ...funds, fundedCost: 80 });
+    expect(applyFundsEdit(funds, { expended: 70, asOf: '2025-02-02' }, asOf))
+      .toEqual({ ...funds, invoiced: 70, incurredNotBilled: 0, asOf: '2025-02-02' });
+    expect(applyFundsEdit(funds, { ceiling: NaN, fee: Infinity, expended: -Infinity, asOf: '2025-02-30' }, asOf)).toEqual(funds);
+  });
+
+  it('supports old orders without funds and initializes the first edit', () => {
+    const order = { ...sampleProgram.taskOrders[0], funds: undefined };
+    expect(baselineFigures(sampleProgram, order)).toMatchObject({ projected: 0, pctForecast: 0, forecastAfter: 0 });
+    expect(applyFundsEdit(undefined, { ceiling: 120 }, asOf))
+      .toEqual({ fundedCost: 120, fundedFee: 0, invoiced: 0, incurredNotBilled: 0, asOf });
   });
 });

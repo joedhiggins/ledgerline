@@ -20,7 +20,7 @@ A task order may include `funds`:
 
 - `fundedCost` and `fundedFee` are money amounts. Total is their sum.
 - `invoiced` and `incurredNotBilled` are money already recorded.
-- `asOf` is the Sunday before the status report. Forecast is assigned hours after that Sunday, through the task end or the task order's period of performance, whichever is earlier, times each person's fully burdened rate. There is no fee or other add-on on top of that rate.
+- `asOf` is the funds baseline date. In the Funds view, ceiling = `fundedCost` + `fundedFee`, fee = `fundedFee`, spendable = ceiling minus fee, and expended as of the baseline = `invoiced` + `incurredNotBilled`. Forecast is assigned hours after the baseline date, through the task end or the task order's period of performance, whichever is earlier, times each person's fully burdened rate. Projected balance = spendable - expended - forecast; negative is an overrun.
 
 Presets are under `presets`. Each preset stores tasks and deliverables as day offsets from a project start, plus durations, cycles, and dependencies by task index. People assignments are not part of a preset.
 
