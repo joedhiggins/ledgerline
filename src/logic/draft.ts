@@ -146,6 +146,7 @@ export function stableStringify(value: unknown): string {
 /** Plan body without draft envelope fields. Safe to store as a draft base. */
 export function stripPlanEnvelope(program: Program): Program {
   const clone = structuredClone(program);
+  delete clone.planId;
   delete clone.drafts;
   delete clone.activeDraftId;
   clone.schemaVersion = SCHEMA_VERSION;

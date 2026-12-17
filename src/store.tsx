@@ -1,4 +1,7 @@
+import { uid } from './logic/format';
+import { recordDecision } from './logic/ai/context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { draftConfirmReasons } from './logic/ai/confirm';
 import { logDiagnostic } from './diagnostics';
 import {
   acceptDraftChanges,
@@ -115,21 +118,25 @@ interface StoreValue {
   discardDraft: (id: string) => void;
   reviewDraft: (id: string) => void;
   closeReview: () => void;
-  applyActiveDraft: () => void;
-  confirmApplyDraft: () => void;
-  acceptDraftEdit: (draftId: string, editIds: string[]) => void;
+  applyActiveDraft: (options?: { confirmed?: boolean }) => void;
+  confirmApplyDraft: (options?: { confirmed?: boolean }) => void;
+  acceptDraftEdit: (draftId: string, editIds: string[], options?: { confirmed?: boolean }) => void;
   rejectDraftEdit: (draftId: string, editIds: string[]) => void;
   openDraftCompare: (id: string) => void;
   compareWithProgram: (program: Program, label: string) => void;
   closeCompare: () => void;
   /** Replace a draft's edits with a validated change set. For a programmatic caller. */
   setDraftEdits: (draftId: string, edits: DraftEdit[]) => void;
+  /** Store an assistant draft. Does not change the committed plan. */
+  isCurrentRevision: (expected: number) => boolean;
+  saveAiDraft: (draft: PlanDraft, expected: number) => number | null;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [file, setFile] = useState<Program | null>(null);
+  const revisionRef = useRef(0);
   const [revision, setRevision] = useState(0);
   const [ready, setReady] = useState(false);
   const [past, setPast] = useState<Program[]>([]);
@@ -150,8 +157,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pastRef = useRef<Program[]>([]);
   const futureRef = useRef<Program[]>([]);
   const program = useMemo(() => (file ? viewProgram(file) : null), [file]);
-  fileRef.current = file;
-  workingRef.current = program;
   pendingRef.current = pendingMove;
 
   const rememberHistory = useCallback((nextPast: Program[], nextFuture: Program[]) => {
@@ -162,10 +167,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const publish = useCallback((next: Program | null) => {
+    // Draft materialization returns bare programs. Keep identity on the outer file.
+    if (next && !next.planId) next = { ...next, planId: fileRef.current?.planId ?? uid('plan') };
     fileRef.current = next;
     workingRef.current = next ? viewProgram(next) : null;
     setFile(next);
-    setRevision((value) => value + 1);
+    setRevision(++revisionRef.current);
   }, []);
 
   const checkpoint = useCallback(() => {
@@ -395,14 +402,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undo,
       redo,
       loadSample: () => {
-        publish(structuredClone(sampleProgram));
+        publish({ ...structuredClone(sampleProgram), planId: uid('plan') });
         resetHistory();
         setView('gantt');
         setStatus('Loaded the fictional Sentinel Mesa sample. It is stored only in this browser.');
         setDialog({ type: 'none' });
       },
       replaceProgram: (next, message) => {
-        publish(next);
+        publish(next.planId ? next : { ...next, planId: uid('plan') });
         resetHistory();
         setStatus(message);
         setDialog({ type: 'none' });
@@ -473,6 +480,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!draft) return;
+        if (current?.planId) recordDecision(current.planId, id, 'discarded');
         replaceDraft(id, null, `Discarded ${draft.name}.`);
         setReviewDraftId((open) => (open === id ? null : open));
         setCompareView(null);
@@ -505,10 +513,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setReviewDraftId(id);
       },
       closeReview: () => setReviewDraftId(null),
-      applyActiveDraft: () => {
+      applyActiveDraft: (options) => {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === current.activeDraftId);
         if (!current || !draft) return;
+        if (draftConfirmReasons(draft).length > 0 && !options?.confirmed) {
+          if (draftReviewTier(draft) === 'large') {
+            const applied = materializeDraft(draft);
+            if (applied.ok) {
+              setReviewDraftId(null);
+              setCompareView({
+                title: `Compare committed plan with ${draft.name}`,
+                leftLabel: 'Committed plan',
+                rightLabel: draft.name,
+                left: stripPlanEnvelope(current),
+                right: applied.program,
+                draftId: draft.id,
+                pendingApply: false,
+                note: 'Confirm the removal or the large date slide before applying.',
+              });
+            }
+          } else {
+            setCompareView(null);
+            setReviewDraftId(draft.id);
+          }
+          setStatus('Confirm the removal or the large date slide in the review before applying.');
+          return;
+        }
         const committed = stripPlanEnvelope(current);
         if (draftIsStale(draft, committed)) {
           const replay = applyDraftEdits(committed, draft.edits);
@@ -541,6 +572,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
+        if (current?.planId) recordDecision(current.planId, draft.id, 'accepted');
         writeFile(planFile(applied.program, drafts, null), `Applied ${draft.name}.`);
         setReviewDraftId(null);
         setCompareView(null);
@@ -548,29 +580,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const meaningful = report.moves.length > 0 || report.deliverableMoves.length > 0 || report.warnings.length > 0 || report.funds.length > 0;
         setImpact(meaningful ? report : null);
       },
-      confirmApplyDraft: () => {
+      confirmApplyDraft: (options) => {
         const current = fileRef.current;
         const view = compareView;
         const draft = current?.drafts?.find((item) => item.id === view?.draftId);
         if (!current || !view?.pendingApply || !draft) return;
+        if (draftConfirmReasons(draft).length > 0 && !options?.confirmed) {
+          setStatus('Confirm the removal or the large date slide before applying.');
+          return;
+        }
         const drafts = (current.drafts ?? []).filter((item) => item.id !== draft.id);
         const before = stripPlanEnvelope(current);
+        if (current?.planId) recordDecision(current.planId, draft.id, 'accepted');
         writeFile(planFile(view.right, drafts, null), `Applied ${draft.name} onto the current plan.`);
         setReviewDraftId(null);
         setCompareView(null);
         const report = analyzeImpact(before, view.right, `Applied ${draft.name}`, new Set(), new Map(), true, []);
         setImpact(report.warnings.length > 0 || report.moves.length > 0 ? report : null);
       },
-      acceptDraftEdit: (draftId, editIds) => {
+      acceptDraftEdit: (draftId, editIds, options) => {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!current || !draft) return;
+        const subset = { ...draft, edits: draft.edits.filter((edit) => editIds.includes(edit.id)) };
+        if (draftConfirmReasons(subset).length > 0 && !options?.confirmed) {
+          setStatus('Confirm that change in the review before accepting it.');
+          return;
+        }
         const result = acceptDraftChanges(stripPlanEnvelope(current), draft, editIds);
         if (!result.ok) {
           setDialog({ type: 'message', title: 'Could not accept that change', message: result.errors.join(' ') });
           return;
         }
         const drafts = current.drafts!.map((item) => (item.id === draftId ? result.draft : item));
+        if (current?.planId) recordDecision(current.planId, draftId, 'accepted', editIds);
         writeFile(planFile(result.committed, drafts, current.activeDraftId), 'Accepted the change into the committed plan.');
         setImpact(null);
       },
@@ -578,6 +621,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!draft) return;
+        if (current?.planId) recordDecision(current.planId, draftId, 'rejected', editIds);
         replaceDraft(draftId, rejectDraftChanges(draft, editIds), 'Rejected the change.');
         setImpact(null);
       },
@@ -635,6 +679,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return;
         }
         replaceDraft(draftId, next.draft, 'Updated the draft.');
+      },
+      isCurrentRevision: (expected) => revisionRef.current === expected,
+      saveAiDraft: (draft, expected) => {
+        const current = fileRef.current;
+        if (!current || revisionRef.current !== expected) return null;
+        const drafts = (current.drafts ?? []).some((item) => item.id === draft.id)
+          ? current.drafts!.map((item) => (item.id === draft.id ? draft : item))
+          : [...(current.drafts ?? []), draft];
+        writeFile(planFile(stripPlanEnvelope(current), drafts, draft.id), null);
+        return revisionRef.current;
       },
     }),
     [apply, compareView, dialog, file, future.length, impact, past.length, pendingMove, previewImpact, program, publish, ready, redo, replaceDraft, resetHistory, reviewDraftId, revision, selection, showPrevious, saved, status, undo, view, writeFile],

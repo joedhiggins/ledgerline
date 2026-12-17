@@ -3,6 +3,7 @@ import { DEFAULT_LAYOUT } from './logic/layout';
 import { Splitter } from './components/Splitter';
 import { Menu } from './components/Menu';
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AiPanel } from './components/AiPanel';
 import { CompareDialog } from './components/CompareDialog';
 import { DiagnosticsPanel } from './components/Diagnostics';
 import { DraftBar, CompareFileInput } from './components/DraftBar';
@@ -23,7 +24,7 @@ import { overAllocatedPeople } from './logic/load';
 import { isSampleProgram } from './sample';
 import { StoreProvider, useStore, type ViewId } from './store';
 import { plannedHours } from './logic/tree';
-import { validateProgram } from './logic/validate';
+import { validatePlanFile } from './logic/validate';
 import './styles.css';
 
 class DiagnosticsBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -68,6 +69,8 @@ function Shell() {
   const disabled = !store.program;
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [assistant, setAssistant] = useState<'off' | 'hidden' | 'open'>('off');
+  const aiOpen = assistant === 'open';
 
   useEffect(() => {
     if (store.program) document.title = `${store.program.name} — Ledgerline`;
@@ -112,7 +115,7 @@ function Shell() {
 
   async function openFile(file: File) {
     try {
-      const parsed = validateProgram(await readJsonFile(file));
+      const parsed = validatePlanFile(await readJsonFile(file));
       const message = `Loaded ${file.name}. Stored only in this browser.`;
       if ((store.planFile?.drafts?.length ?? 0) > 0) {
         store.openDialog({ type: 'confirm-import', program: parsed, filename: file.name });
@@ -169,7 +172,7 @@ function Shell() {
   }
 
   return (
-    <div className="app">
+    <div className={aiOpen ? 'app ai-open' : 'app'}>
       <a className="skip" href="#main">Skip to content</a>
       <header className="topbar">
         <div className="brand">
@@ -215,8 +218,9 @@ function Shell() {
             Draft: {store.activeDraft.name}
           </button> :
           <button className="primary" data-testid="new-draft" disabled={disabled} onClick={store.createDraft}>New draft</button>}
-        {/* Reserved for the Assistant button. */}
-        <div className="header-assistant-slot" />
+        <div className="header-assistant-slot">
+          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} aria-controls="ai-panel" onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
+        </div>
       </header>
       <CompareFileInput />
       {store.program && <DraftBar />}
@@ -259,6 +263,7 @@ function Shell() {
       {store.status && <div className="status" role="status">{store.status}
         <button className="ghost" aria-label="Dismiss notification" onClick={store.clearStatus}>×</button>
       </div>}
+      {assistant !== 'off' && <AiPanel key={store.planFile?.planId} visible={aiOpen} onClose={() => setAssistant('hidden')} />}
       <DraftReview />
       <CompareDialog />
       <Dialogs />

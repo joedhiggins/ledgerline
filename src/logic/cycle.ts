@@ -41,13 +41,19 @@ export function isTaskCycle(value: string): value is TaskCycle {
 }
 
 export function resolveCycle(task: { name: string; cycle?: TaskCycle }): TaskCycle {
-  return task.cycle ?? inferCycle(task.name);
+  return task.cycle && isTaskCycle(task.cycle) ? task.cycle : inferCycle(task.name);
 }
 
 export function cycleColor(cycle: TaskCycle, occurrence: number): string {
   const [primary, alternate] = CYCLE_SHADES[cycle];
   return occurrence % 2 === 0 ? primary : alternate;
 }
+
+export function taskColor(task: Parameters<typeof resolveCycle>[0]): string {
+  return cycleColor(resolveCycle(task), 0);
+}
+
+export const WORKDAY_RULE = 'Omit add_task hours for 8h per weekday and zero on weekends, or 10h per weekday and 8h per weekend day for execution. Observed federal holidays are workdays (10h) in execution and days off (0h) in every other cycle. Omitted cycle is inferred from the task name.';
 
 export interface AutoHours {
   ok: boolean;
@@ -63,7 +69,8 @@ export function autoHours(start: string, durationDays: number, cycle: TaskCycle)
   if (!isIsoDate(start) || !Number.isFinite(durationDays) || durationDays < 1) {
     return { ok: false, hours: 0, weekdays: 0, weekendDays: 0, holidays: 0, hint: 'Set a start date and a duration of at least one day.' };
   }
-  const end = taskEnd(start, durationDays);
+  // The add dialog recalculates on each keystroke, including partial durations.
+  const end = taskEnd(start, Math.round(durationDays));
   let weekdays = 0;
   let weekendDays = 0;
   const names: string[] = [];

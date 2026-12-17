@@ -1,4 +1,4 @@
-import { validateProgram } from './logic/validate';
+import { validatePlanFile } from './logic/validate';
 import type { Program } from './types';
 
 const STORAGE_KEY = 'ledgerline.program.v1';
@@ -34,7 +34,7 @@ export function loadStoredProgram(): Program | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return validateProgram(JSON.parse(raw));
+    return validatePlanFile(JSON.parse(raw));
   } catch {
     return null;
   }

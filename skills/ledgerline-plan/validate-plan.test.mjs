@@ -97,3 +97,9 @@ test('an unknown field and a bad cycle are reported', () => {
   assert.ok(errors.some((error) => error.includes('secret')));
   assert.ok(errors.some((error) => error.includes('cycle')));
 });
+
+test('a v2 export can carry a nonempty planId', () => {
+  const plan = JSON.parse(readFileSync(path.join(here, '../../data/sample-program.json'), 'utf8'));
+  assert.deepEqual(validatePlan({ ...plan, schemaVersion: 2, planId: 'plan-example' }), []);
+  assert.ok(validatePlan({ ...plan, schemaVersion: 2, planId: '' }).length);
+});

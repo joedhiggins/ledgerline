@@ -20,6 +20,11 @@
       "description": "Current files use 2. Version 2 may include plan rules, person notes, drafts, and activeDraftId. Version 1 remains valid. Import adds rules: [] when that list is missing. A file that includes drafts must use 2.",
       "enum": [1, 2]
     },
+    "planId": {
+      "description": "Stable file identity assigned on opening an older plan. Preserve on export and re-import.",
+      "type": "string",
+      "minLength": 1
+    },
     "id": {
       "type": "string",
       "minLength": 1

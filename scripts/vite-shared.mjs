@@ -17,6 +17,8 @@ const ALLOWED_URLS = new Set([
  * Offline CSP. Scripts and styles are inlined into index.html, so there is no
  * same-origin script file for script-src 'self' to allow. A hash or nonce would
  * disable 'unsafe-inline', so this policy uses neither.
+ * connect-src 'self' is only for the local server's /api proxy. The Pages
+ * build keeps connect-src 'none'.
  */
 export const OFFLINE_CSP = [
   "default-src 'none'",
@@ -24,7 +26,7 @@ export const OFFLINE_CSP = [
   "style-src 'unsafe-inline'",
   "img-src data: blob:",
   "font-src data:",
-  "connect-src 'none'",
+  "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -121,7 +123,12 @@ export function inlineBuiltHtml(html, files) {
 export function offlineHtmlProblems(html) {
   const text = String(html);
   const problems = [];
-  if (!text.includes("connect-src 'none'")) problems.push("missing connect-src 'none'");
+  const connect = text.match(/connect-src\s+([^;]+)/i);
+  if (!connect) problems.push('missing connect-src');
+  else {
+    if (!/'(?:none|self)'/.test(connect[1])) problems.push('connect-src must be none or self');
+    if (/https?:|wss?:|\*/.test(connect[1])) problems.push('connect-src names a remote host');
+  }
   if (!text.includes("script-src 'unsafe-inline'")) problems.push('CSP does not allow the inlined script');
   if (/script-src[^;]*'nonce-|script-src[^;]*'sha(?:256|384|512)-/i.test(text)) {
     problems.push('a CSP hash or nonce would disable unsafe-inline');

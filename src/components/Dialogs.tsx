@@ -1,3 +1,4 @@
+import { autoHours, resolveCycle } from '../logic/cycle';
 import { SCHEMA_VERSION } from '../types';
 import { validateProgram } from '../logic/validate';
 import { DiagnosticsPanel } from './Diagnostics';
@@ -9,6 +10,7 @@ import { weeklyCapacityFromDaily } from '../logic/people';
 import { presetFromProject, projectFromPreset, renamePreset, deletePreset, savePreset } from '../logic/presets';
 import { addPerson, addProject, addTask, addTaskOrder, insertProject, replaceProgramFields } from '../logic/mutate';
 import type { TaskCycle } from '../types';
+import { buildInfo } from '../build-info';
 import { useStore } from '../store';
 import { AutoHoursControl, CycleField } from './AutoHours';
 import { deleteSelection } from './Inspector';
@@ -45,7 +47,12 @@ export function Dialogs() {
       )}
       {dialog.type === 'storage' && (
         <Modal title="Browser storage" onClose={closeDialog}>
-          <p>This app saves the plan only in this browser’s local storage when available. Nothing is uploaded. Network connections are blocked.</p>
+          <p>This app saves the plan only in this browser’s local storage when available. Nothing is uploaded.</p>
+          {buildInfo.offline ? (
+            <p>The assistant is off until you open it. When you use a model, it sends your request and the plan details it reads only to the local server on this computer, which forwards them to the configured model. The mock model sends nothing.</p>
+          ) : (
+            <p>Network connections are blocked on this site. The assistant is off until you open it, and it only runs the mock model here, which is scripted on this page and sends nothing.</p>
+          )}
           <p>Use Program → Export plan (JSON) to keep a file. Clear local data removes the browser copy and its drafts.</p>
           <button onClick={closeDialog}>Close</button>
         </Modal>
@@ -393,8 +400,9 @@ function AddTask({ projectId }: { projectId: string }) {
   const [name, setName] = useState('One-off task');
   const [start, setStart] = useState(project?.popStart ?? todayIso());
   const [durationDays, setDurationDays] = useState(5);
-  const [hours, setHours] = useState(40);
+  const [explicitHours, setHours] = useState<number>();
   const [cycle, setCycle] = useState<TaskCycle | undefined>(undefined);
+  const hours = explicitHours ?? autoHours(start, durationDays, resolveCycle({ name, cycle })).hours;
   const [laborCategoryId, setLaborCategoryId] = useState(program?.laborCategories[0]?.id ?? '');
   const [personId, setPersonId] = useState('');
   if (!program || !project) return null;

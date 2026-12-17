@@ -1,6 +1,6 @@
 # Ledgerline agent guide
 
-Ledgerline is a browser-only planning board. It has no backend and no analytics. The page's Content-Security-Policy blocks network connections. A local agent may read and write plan files on the same machine. It must not upload a plan, call a hosted model with the file, or copy it to another computer.
+Ledgerline is a browser-only planning board. It has no hosted backend and no analytics. The public page's Content-Security-Policy blocks network connections. The offline server can forward the optional planning assistant to a model API; the key stays in that process and is never stored in a plan file. A local agent may read and write plan files on the same machine. It must not upload a plan, call a hosted model with the file, or copy it to another computer.
 
 Real program, contract, and person data stays on local machines and local agents. Do not invent a plan that uses a real program name or a customer's acronym. The sample in the app is fictional. Neutral names such as Ridgeback range support or Harrow sensor eval are fine.
 
@@ -8,7 +8,7 @@ For building a baseline from a schedule or a performance work statement, editing
 
 ## Read an export
 
-The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, plan rules, and any drafts. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Version 2 may include `rules`, person `notes`, `drafts`, and `activeDraftId`. Extra properties are rejected.
+The user exports JSON from the board. That file is the whole plan: labor categories, people, templates, task orders, projects, tasks, deliverables, presets, funds, plan rules, and any drafts. Dates are `YYYY-MM-DD`. `docs/data-schema.json` is the JSON Schema for this file. Current exports use `schemaVersion` `2`. A version `1` file still validates. Version 2 may include `rules`, person `notes`, `drafts`, and `activeDraftId`. Preserve the optional top-level `planId` when editing a file. The board assigns one when missing. Extra properties are rejected.
 
 People may include `hourlyRate`, `dailyCapacityHours`, and `notes`. `hourlyRate` is the fully burdened rate ($/h). Older files have only `weeklyCapacityHours`. When `dailyCapacityHours` is missing, the board uses the weekly capacity divided by five. A people CSV names that rate `rate` and also accepts `burdened_rate`. `notes` is optional plain text for availability, travel limits, skills, and similar. The people CSV may include a `notes` column. On import, notes change only when that column is present and the cell is not empty. Roster export always includes the column.
 

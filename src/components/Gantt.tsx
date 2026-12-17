@@ -1,18 +1,19 @@
+import { timelineChanges } from './DraftTimeline';
 import { useLayout } from './LayoutContext';
 import { Splitter } from './Splitter';
 import { printScale } from '../logic/print';
 import { dayShading } from './dayShading';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
-import { assignLanes, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
-import { CYCLE_SHADES, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
+import { assignLanes, laneLabelBox, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
+import { CYCLE_SHADES, taskColor, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
 import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom, timelineWheelPreventsPageZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
 import { applyMove } from '../logic/move';
-import { categoryColor, personName, plannedHours } from '../logic/tree';
+import { personName, plannedHours } from '../logic/tree';
 import { useStore, type Selection } from '../store';
-import type { Program, Project, Task, TaskOrder } from '../types';
+import type { Deliverable, Program, Project, Task, TaskOrder } from '../types';
 
 
 const HEAD = 52;
@@ -132,7 +133,10 @@ function monthEnd(iso: string): string {
 
 export function Gantt() {
   const { layout: { labelWidth } } = useLayout();
-  const { program, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const { program, activeDraft, planFile, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const [showDraft, setShowDraft] = useState(true);
+  const base = activeDraft && showDraft ? planFile : null;
+  const changes = useMemo(() => base && program ? timelineChanges(base, program) : null, [base, program]);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   const [query, setQuery] = useState('');
   const [pxPerDay, setPxPerDay] = useState(8);
@@ -140,6 +144,7 @@ export function Gantt() {
     ? { kind: pendingMove.kind, id: pendingMove.id, delta: pendingMove.delta }
     : null;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [timelineView, setTimelineView] = useState({ scrollLeft: 0, width: 0 });
   useEffect(() => {
     const media = window.matchMedia('print');
     function prepare() {
@@ -233,7 +238,12 @@ export function Gantt() {
     return tops;
   }, [rowMetrics]);
   const bodyHeight = rowTops.length === 0 ? 0 : rowTops[rowTops.length - 1]! + rowMetrics[rowMetrics.length - 1]!.height;
-  const bounds = useMemo(() => (shown ? boundsOf(shown) : boundsOf(program!)), [shown, program]);
+  const bounds = useMemo(() => {
+    const range = boundsOf(shown ?? program!);
+    if (!base) return range;
+    const old = boundsOf(base);
+    return { start: minIso([range.start, old.start])!, end: maxIso([range.end, old.end])! };
+  }, [shown, program, base]);
   const dayCount = Math.max(1, diffDays(bounds.start, bounds.end) + 1);
   const timelineWidth = dayCount * pxPerDay;
   const showDays = pxPerDay >= 6;
@@ -241,6 +251,20 @@ export function Gantt() {
     () => showDays ? dayShading(bounds.start, bounds.end, pxPerDay) : null,
     [showDays, bounds.start, bounds.end, pxPerDay],
   );
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const update = () => setTimelineView({ scrollLeft: scroller.scrollLeft, width: scroller.clientWidth });
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', update);
+      observer.disconnect();
+    };
+  }, [program?.id]);
 
   useEffect(() => {
     if (didScroll.current) return;
@@ -399,11 +423,13 @@ export function Gantt() {
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Filter the timeline"
         />
+        {activeDraft && <label><input type="checkbox" checked={showDraft}
+          onChange={(event) => setShowDraft(event.target.checked)} /> Draft outlines</label>}
         <div className="zoom">
           <button type="button" onClick={() => setPxPerDay((value) => Math.max(MIN_PX_PER_DAY, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
           <button type="button" onClick={() => setPxPerDay((value) => Math.min(MAX_PX_PER_DAY, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
           <button type="button" onClick={fit}>Fit</button>
-          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'task-orders'))}>Task orders</button>
+          <button type="button" data-testid="collapse-level-task-orders" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'task-orders'))}>Task orders</button>
           <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'projects'))}>Projects</button>
           <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'expanded'))}>Expand all</button>
         </div>
@@ -486,6 +512,7 @@ export function Gantt() {
                         taskOrder={row.taskOrder}
                         pxPerDay={pxPerDay}
                         origin={bounds.start}
+                        view={{ ...timelineView, labelWidth }}
                         selectedId={selectedId}
                         onSelectProject={(id) => setSelection({ kind: 'project', id })}
                         onSelectDeliverable={(id) => setSelection({ kind: 'deliverable', id })}
@@ -504,6 +531,7 @@ export function Gantt() {
                       collapsed={Boolean(collapsed[row.project.id])}
                       pxPerDay={pxPerDay}
                       origin={bounds.start}
+                      view={{ ...timelineView, labelWidth }}
                       conflictDeliverables={conflictDeliverables}
                       selectedId={selectedId}
                       onDrag={(event) => beginDrag(event, 'project', row.project!.id)}
@@ -514,17 +542,19 @@ export function Gantt() {
                   {row.kind === 'task' && row.task && (
                     <TaskBars
                       task={row.task}
-                      color={categoryColor(program, row.task.laborCategoryId)}
+                      color={taskColor(row.task)}
                       pxPerDay={pxPerDay}
                       origin={bounds.start}
                       moved={moved.has(row.task.id)}
                       conflict={conflictTasks.has(row.task.id)}
-                      ghostStart={ghostStart(original, shown, row.task.id, impact, showPrevious, preview)}
+                      previous={preview ? undefined : changes?.get(row.task.id)?.old}
+                      ghostStart={activeDraft && !preview ? null : ghostStart(original, shown, row.task.id, impact, showPrevious, preview)}
                       onDrag={(event) => beginDrag(event, 'task', row.task!.id)}
                     />
                   )}
                   {row.kind === 'milestones' && row.project && row.project.deliverables.map((deliverable, index) => {
-                    const ghost = ghostDeliverable(original, deliverable.id, impact, showPrevious, preview);
+                    const old = changes?.get(deliverable.id)?.old;
+                    const ghost = activeDraft && !preview ? old && 'date' in old && old.date : ghostDeliverable(original, deliverable.id, impact, showPrevious, preview);
                     return (
                       <span key={deliverable.id}>
                         {ghost && ghost !== deliverable.date && (
@@ -628,6 +658,7 @@ function ProjectBar({
   collapsed,
   pxPerDay,
   origin,
+  view,
   conflictDeliverables,
   selectedId,
   onDrag,
@@ -638,6 +669,7 @@ function ProjectBar({
   collapsed: boolean;
   pxPerDay: number;
   origin: string;
+  view: { scrollLeft: number; width: number; labelWidth: number };
   conflictDeliverables: Set<string>;
   selectedId: string;
   onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -668,20 +700,31 @@ function ProjectBar({
     <>
       {segments.map((segment) => {
         const lane = lanes.get(segment.id)?.lane ?? 0;
+        const obstacles = project.deliverables.map((deliverable) => diffDays(segment.start, deliverable.date) * pxPerDay + pxPerDay / 2);
+        const label = clippedLabel(segment.name, segment.name, segment.width, obstacles, 72, labelWindow(left + segment.left, view));
         return (
-          <button
+          <div
             key={segment.id}
-            type="button"
-            className={`bar lane-bar ${selectedId === segment.id ? 'moved' : ''}`}
+            className={`lane-shell ${selectedId === segment.id ? 'moved' : ''}`}
             data-testid={`lane-task-${segment.id}`}
-            data-cycle={segment.cycle}
             style={{ left: left + segment.left, width: segment.width, top: laneTop(lane), height: LANE_PITCH - 4, background: segment.color }}
             aria-label={segment.name}
             title={`${segment.name} · ${segment.cycle}`}
             onClick={() => onSelectTask(segment.id)}
           >
-            {segment.width > 72 ? segment.name : ''}
-          </button>
+            <button
+              type="button"
+              className="lane-hit"
+              data-cycle={segment.cycle}
+              title={`${segment.name} · ${segment.cycle}`}
+              onClick={() => onSelectTask(segment.id)}
+            />
+            {label && (
+              <span className="lane-label" style={{ left: label.left, width: label.width }} title={segment.name}>
+                {label.text}
+              </span>
+            )}
+          </div>
         );
       })}
       {project.deliverables.map((deliverable) => {
@@ -706,6 +749,7 @@ function OrderSummary({
   taskOrder,
   pxPerDay,
   origin,
+  view,
   selectedId,
   onSelectProject,
   onSelectDeliverable,
@@ -713,6 +757,7 @@ function OrderSummary({
   taskOrder: TaskOrder;
   pxPerDay: number;
   origin: string;
+  view: { scrollLeft: number; width: number; labelWidth: number };
   selectedId: string;
   onSelectProject: (id: string) => void;
   onSelectDeliverable: (id: string) => void;
@@ -729,24 +774,36 @@ function OrderSummary({
         const left = diffDays(origin, item.start) * pxPerDay;
         const width = Math.max(pxPerDay, (diffDays(item.start, item.end) + 1) * pxPerDay);
         const segments = taskSegments(item.project, item.start, pxPerDay);
+        const obstacles = item.project.deliverables.map((deliverable) => diffDays(item.start, deliverable.date) * pxPerDay + pxPerDay / 2);
+        const label = clippedLabel(item.project.name, item.project.code, width, obstacles, 80, labelWindow(left, view));
         return (
-          <button
+          <div
             key={item.project.id}
-            type="button"
-            className={`bar lane-bar project-summary ${selectedId === item.project.id ? 'moved' : ''}`}
+            className={`lane-shell project-summary ${selectedId === item.project.id ? 'moved' : ''}`}
             data-testid={`lane-project-${item.project.id}`}
             style={{ left, width, top: laneTop(lane), height: LANE_PITCH - 4 }}
             aria-label={item.project.name}
             title={item.project.name}
             onClick={() => onSelectProject(item.project.id)}
           >
-            <span className="segments" aria-hidden="true">
-              {segments.map((segment) => (
-                <i key={segment.id} className="segment" style={{ left: segment.left, width: segment.width, background: segment.color }} />
-              ))}
-            </span>
-            <span className="bar-caption">{width > 80 ? item.project.name : item.project.code}</span>
-          </button>
+            <button
+              type="button"
+              className="lane-hit"
+              title={item.project.name}
+              onClick={() => onSelectProject(item.project.id)}
+            >
+              <span className="segments" aria-hidden="true">
+                {segments.map((segment) => (
+                  <i key={segment.id} className="segment" style={{ left: segment.left, width: segment.width, background: segment.color }} />
+                ))}
+              </span>
+            </button>
+            {label && (
+              <span className="lane-label" data-testid={`lane-label-${item.project.id}`} style={{ left: label.left, width: label.width }} title={item.project.name}>
+                {label.text}
+              </span>
+            )}
+          </div>
         );
       })}
       {taskOrder.projects.flatMap((project) => {
@@ -765,6 +822,26 @@ function OrderSummary({
       })}
     </>
   );
+}
+
+function labelWindow(barLeft: number, view: { scrollLeft: number; width: number; labelWidth: number }): { start: number; end: number } | null {
+  if (view.width <= view.labelWidth) return null;
+  const visibleStart = view.scrollLeft;
+  const visibleEnd = view.scrollLeft + view.width - view.labelWidth;
+  return { start: visibleStart - barLeft, end: visibleEnd - barLeft };
+}
+
+function clippedLabel(
+  name: string,
+  short: string,
+  barWidth: number,
+  obstacles: number[],
+  nameAt: number,
+  view: { start: number; end: number } | null,
+): { text: string; left: number; width: number } | null {
+  const box = view ? laneLabelBox(barWidth, obstacles, view.start, view.end) : laneLabelBox(barWidth, obstacles);
+  if (!box.show) return null;
+  return { text: box.width > nameAt ? name : short, left: box.left, width: box.width };
 }
 
 function spanOf(starts: string[], ends: string[], fallbackStart: string, fallbackEnd: string): { start: string; end: string } {
@@ -816,7 +893,8 @@ function TaskBars({
   origin,
   moved,
   conflict,
-  ghostStart: ghost,
+  previous,
+  ghostStart: dragStart,
   onDrag,
 }: {
   task: Task;
@@ -825,9 +903,12 @@ function TaskBars({
   origin: string;
   moved: boolean;
   conflict: boolean;
+  previous?: Task | Deliverable;
   ghostStart: string | null;
   onDrag: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
+  const prior = previous && 'start' in previous ? previous : undefined;
+  const ghost = prior?.start ?? dragStart;
   const left = diffDays(origin, task.start) * pxPerDay;
   const width = Math.max(pxPerDay, task.durationDays * pxPerDay);
   return (
@@ -835,7 +916,7 @@ function TaskBars({
       {ghost && (
         <i
           className="bar ghost"
-          style={{ left: diffDays(origin, ghost) * pxPerDay, width: Math.max(pxPerDay, task.durationDays * pxPerDay) }}
+          style={{ left: diffDays(origin, ghost) * pxPerDay, width: Math.max(pxPerDay, (prior ?? task).durationDays * pxPerDay) }}
         />
       )}
       <button

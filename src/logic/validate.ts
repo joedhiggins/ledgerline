@@ -1,6 +1,6 @@
 import { isIsoDate } from './dates';
 import { applyDraftEdits, editsFromPlans, parseDraftEdit, stripPlanEnvelope, type PlanDraft } from './draft';
-import { roundHours } from './format';
+import { roundHours, uid } from './format';
 import { isTaskCycle } from './cycle';
 import { applyPlanMigrations } from './migrations';
 import { weeklyCapacityFromDaily } from './people';
@@ -371,6 +371,13 @@ function normalizeDrafts(value: unknown): PlanDraft[] {
       edits: editsFromPlans(base, materialized),
     };
   });
+}
+
+export function validatePlanFile(input: unknown): Program {
+  const program = validateProgram(input);
+  const { planId } = needRecord(input, 'plan');
+  program.planId = planId === undefined ? uid('plan') : needString(planId, 'planId');
+  return program;
 }
 
 export function validateProgram(input: unknown): Program {

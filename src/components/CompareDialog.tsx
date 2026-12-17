@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { DraftTimeline } from './DraftTimeline';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans, groupChanges, type PlanChange } from '../logic/compare';
 import { formatShort } from '../logic/dates';
 import { formatMoney } from '../logic/funds';
@@ -15,6 +17,11 @@ export function CompareDialog() {
     [view],
   );
   const ref = useRef<HTMLDialogElement>(null);
+  const draft = view?.draftId ? store.drafts.find((item) => item.id === view.draftId) ?? null : null;
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    setConfirmed(false);
+  }, [view?.draftId, draft?.updatedAt]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
@@ -22,6 +29,7 @@ export function CompareDialog() {
     return () => el.close();
   }, [view]);
   if (!view || !comparison) return null;
+  const blocked = draftApplyBlocked(draft, confirmed);
   const groups = groupChanges(comparison.changes);
 
   return (
@@ -44,7 +52,11 @@ export function CompareDialog() {
       <div className="compare-grid">
         <section>
           <h3>Changes</h3>
-          {groups.length === 0 ? <p className="muted">The two plans match.</p> : <ChangeGroups groups={groups} />}
+          {draft ? (
+            <DraftTimeline base={view.left} draft={view.right}>
+              <ChangeGroups groups={groups} />
+            </DraftTimeline>
+          ) : groups.length === 0 ? <p className="muted">The two plans match.</p> : <ChangeGroups groups={groups} />}
         </section>
         <section>
           <h3>Schedule shifts</h3>
@@ -104,17 +116,18 @@ export function CompareDialog() {
           )}
         </section>
       </div>
+      <DraftConfirmControl draft={draft} confirmed={confirmed} onConfirmed={setConfirmed} />
       <div className="dialog-actions">
         <button type="button" data-testid="close-compare" onClick={store.closeCompare}>Close</button>
         {view.draftId && !view.pendingApply && (
           <>
-            <button type="button" className="danger" onClick={() => store.discardDraft(view.draftId!)}>Discard draft</button>
-            <button type="button" className="primary" onClick={store.applyActiveDraft}>Apply draft</button>
+            <button type="button" data-testid="discard-draft-compare" onClick={() => store.discardDraft(view.draftId!)}>Discard draft</button>
+            <button type="button" className="primary" data-testid="apply-draft-compare" disabled={blocked} onClick={() => store.applyActiveDraft({ confirmed: true })}>Apply draft</button>
           </>
         )}
         {view.pendingApply && (
-          <button type="button" className="primary" data-testid="apply-draft-confirm" onClick={store.confirmApplyDraft}>
-            Apply draft
+          <button type="button" className="primary" data-testid="apply-draft-confirm" disabled={blocked} onClick={() => store.confirmApplyDraft({ confirmed: true })}>
+            Apply onto current plan
           </button>
         )}
       </div>
