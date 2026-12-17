@@ -80,7 +80,7 @@ export function FundsView() {
           </div>
         </div>
       )}
-      <div className="funds-scroll">
+      <div className="funds-scroll" role="region" aria-label="Task order funds" tabIndex={0}>
         <table className="funds-table">
           <thead>
             <tr>
@@ -98,7 +98,7 @@ export function FundsView() {
           </thead>
           <tbody>
             {rows.map(({ order, figures }) => (
-              <tr key={order.id}>
+              <tr key={order.id} data-entity={order.id}>
                 <td>{order.number}<div className="muted">{order.title}</div></td>
                 <MoneyCells figures={figures} number={order.number} commit={(edit) => {
                   const funds = applyFundsEdit(order.funds, edit, previousSunday(todayIso()));

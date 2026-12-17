@@ -1,3 +1,5 @@
+import { useAxisZoom } from './Zoom';
+import { nextPxPerDay } from '../logic/zoom';
 import { useLayout } from './LayoutContext';
 import { Splitter } from './Splitter';
 import { dayShading } from './dayShading';
@@ -41,7 +43,7 @@ function personDayHours(program: Program, personId: string): Map<string, number>
 
 export function PeopleTimeline() {
   const { layout: { peopleLabelWidth } } = useLayout();
-  const { program, setSelection, selection, openDialog } = useStore();
+  const { program, setSelection, selection } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   useEffect(() => {
     saveCollapsed(collapsed);
@@ -73,8 +75,8 @@ export function PeopleTimeline() {
     return { start: addDays(start, -3), end: addDays(end, 7), rows };
   }, [program]);
 
-  const px = 16;
-  const shading = useMemo(() => model && dayShading(model.start, model.end, px), [model]);
+  const { scrollRef, width: px, controls } = useAxisZoom(16, peopleLabelWidth, nextPxPerDay);
+  const shading = useMemo(() => model && dayShading(model.start, model.end, px), [model, px]);
 
   if (!program || !model) return null;
   const dayCount = diffDays(model.start, model.end) + 1;
@@ -84,6 +86,7 @@ export function PeopleTimeline() {
   return (
     <div className="people-timeline" style={{ "--label": `${peopleLabelWidth}px` } as React.CSSProperties} data-testid="people-timeline">
       <div className="toolbar">
+        {controls}
         <div className="zoom" role="group" aria-label="People collapse">
           <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, true))}>Task orders</button>
           <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, false))}>Projects</button>
@@ -91,7 +94,7 @@ export function PeopleTimeline() {
         </div>
         <span className="muted">Task orders packs each person's tasks into lanes. Projects and Expand all open every person.</span>
       </div>
-      <div className="people-scroll">
+      <div className="people-scroll" ref={scrollRef}>
         <div style={{ ...shading?.style, width: peopleLabelWidth + width }}>
           <div className="gantt-head">
             <div className="gantt-label">Person<Splitter field="peopleLabelWidth" /></div>
@@ -100,7 +103,7 @@ export function PeopleTimeline() {
                 const date = addDays(model.start, index);
                 if (isWeekend(date) && index % 7 !== 0) return null;
                 return (
-                  <div key={date} className="week-band" style={{ left: index * px, top: 8 }}>{index % 7 === 0 ? formatDayMonth(date) : ''}</div>
+                  <div key={date} className="week-band" style={{ left: index * px, top: 8 }}>{index % (7 * Math.ceil(54 / (7 * px))) === 0 ? formatDayMonth(date) : ''}</div>
                 );
               })}
               {shading?.titles}
@@ -121,10 +124,6 @@ export function PeopleTimeline() {
               selectedTaskId={selection?.kind === 'task' ? selection.id : ''}
               onTask={(id) => setSelection({ kind: 'task', id })}
               onPerson={() => setSelection({ kind: 'person', id: row.person.id })}
-              onRemove={() => {
-                setSelection({ kind: 'person', id: row.person.id });
-                openDialog({ type: 'confirm-delete' });
-              }}
             />
           ))}
         </div>
@@ -146,7 +145,6 @@ function PersonRow({
   selectedTaskId,
   onTask,
   onPerson,
-  onRemove,
 }: {
   person: Person;
   tasks: { task: Task; projectName: string; hours: number; deliverables: Deliverable[] }[];
@@ -160,7 +158,6 @@ function PersonRow({
   selectedTaskId: string;
   onTask: (id: string) => void;
   onPerson: () => void;
-  onRemove: () => void;
 }) {
   const capacity = dailyCapacityHours(person);
   const flags = [...days.entries()].filter(([, hours]) => hours > capacity + 0.05);
@@ -192,7 +189,6 @@ function PersonRow({
           <strong><PersonNotesMark personId={person.id} notes={person.notes} compact />{person.name}</strong>
           <span>{formatHours(capacity)}h / weekday</span>
         </button>
-        <button type="button" onClick={onRemove}>Remove</button>
       </div>
       <div className="gantt-time" style={{ width }}>
         {flags.map(([date]) => (

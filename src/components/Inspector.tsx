@@ -1,5 +1,7 @@
+import { CompareDialog } from './CompareDialog';
+import { DraftReview } from './DraftReview';
 import { useLayout } from './LayoutContext';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { diffDays, isIsoDate } from '../logic/dates';
 import { dailyCapacityHours } from '../logic/people';
 import { weeklyCapacityFromDaily } from '../logic/people';
@@ -29,27 +31,95 @@ import type { DependencyType, Program, TemplateStep } from '../types';
 const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
 
 export function Inspector() {
-  const { layout, update } = useLayout();
+  const { layout, update, mode, setMode, settingsRequest, requestSettings } = useLayout();
   const store = useStore();
   const program = store.program;
+  const [tab, setTab] = useState('Details');
+  const expanded = mode === 'expanded';
+  const panel = useRef<HTMLElement>(null);
+  const previousScroll = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = panel.current!;
+    if (expanded) {
+      previousScroll.current = el.scrollTop;
+      el.scrollTop = 0;
+    } else if (previousScroll.current !== null) {
+      el.scrollTop = previousScroll.current;
+      previousScroll.current = null;
+    }
+  }, [expanded]);
+  function show(name: string) {
+    if (name !== 'Draft Review') store.closeReview();
+    if (panel.current && name !== tab) panel.current.scrollTop = 0;
+    setTab(name);
+    setMode('normal');
+    if (!layout.inspectorOpen) update({ inspectorOpen: true });
+  }
+  useEffect(() => {
+    if (!settingsRequest) return;
+    requestSettings(false);
+    if (!store.selection) {
+      show('Details');
+      const settings = panel.current?.querySelector('details.program-settings');
+      settings?.setAttribute('open', '');
+      settings?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [settingsRequest]);
+  useEffect(() => {
+    if (store.selection) show('Details');
+  }, [store.selection]);
+  useEffect(() => {
+    if (store.reviewDraftId) show('Draft Review');
+  }, [store.reviewDraftId]);
+  useEffect(() => {
+    if (store.compareView) show('Compare');
+    else if (tab === 'Compare') show('Details');
+  }, [store.compareView]);
+  useEffect(() => {
+    if (!store.drafts.length && tab === 'Draft Review') setTab('Details');
+  }, [store.drafts.length]);
   if (!program) return null;
   const selection = store.selection;
   return (
-    <aside className="inspector" aria-label="Editor" hidden={!layout.inspectorOpen} style={{ width: layout.inspectorWidth }}>
-      <button className="ghost collapse" aria-label="Hide inspector" onClick={() => update({ inspectorOpen: false })}>»</button>
-      {!selection && <ProgramForm program={program} />}
-      {selection?.kind === 'task-order' && <OrderForm program={program} id={selection.id} />}
-      {selection?.kind === 'project' && <ProjectForm program={program} id={selection.id} />}
-      {selection?.kind === 'task' && <TaskForm program={program} id={selection.id} />}
-      {selection?.kind === 'deliverable' && <DeliverableForm program={program} id={selection.id} />}
-      {selection?.kind === 'person' && <PersonForm program={program} id={selection.id} />}
-      {selection?.kind === 'template' && <TemplateForm program={program} id={selection.id} />}
+    <aside ref={panel} className="inspector" aria-label="Editor" hidden={!layout.inspectorOpen} style={{ width: layout.inspectorWidth }}>
+      {!expanded && (
+        <>
+          <button className="ghost collapse" aria-label="Hide inspector" onClick={() => update({ inspectorOpen: false })}>»</button>
+          <div className="inspector-tabs">
+            {['Details', ...(store.drafts.length ? ['Draft Review'] : []), ...(store.compareView ? ['Compare'] : [])].map(name =>
+              <button key={name} aria-pressed={tab === name} onClick={() => show(name)}>{name}</button>)}
+          </div>
+        </>
+      )}
+      <div hidden={tab !== 'Draft Review'}>
+        <DraftReview onClose={() => show('Details')} />
+      </div>
+      <div hidden={tab !== 'Compare'}>
+        <button className="expand" onClick={() => setMode(expanded ? 'normal' : 'expanded')}>
+          {expanded ? 'Exit expanded view' : 'Expand'}
+        </button>
+        <CompareDialog />
+      </div>
+      <div hidden={tab !== 'Details'} key={selection?.id ?? program.id}>
+        {!selection && <ProgramForm program={program} />}
+        {selection?.kind === 'task-order' && <OrderForm program={program} id={selection.id} />}
+        {selection?.kind === 'project' && <ProjectForm program={program} id={selection.id} />}
+        {selection?.kind === 'task' && <TaskForm program={program} id={selection.id} />}
+        {selection?.kind === 'deliverable' && <DeliverableForm program={program} id={selection.id} />}
+        {selection?.kind === 'person' && <PersonForm program={program} id={selection.id} />}
+        {selection?.kind === 'template' && <TemplateForm program={program} id={selection.id} />}
+      </div>
     </aside>
   );
 }
 
 function useDraft<T>(value: T | null, token: string): [T | null, (next: T) => void] {
+  const { detailsDirty } = useStore();
   const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    detailsDirty.current = JSON.stringify(value) !== JSON.stringify(draft);
+    return () => { detailsDirty.current = false; };
+  }, [draft, value, detailsDirty]);
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => {
@@ -68,18 +138,21 @@ function ProgramForm({ program }: { program: Program }) {
   const ceiling = program.taskOrders.reduce((sum, taskOrder) => sum + taskOrder.ceilingHours, 0);
   return (
     <>
-      <h2>Program</h2>
-      <p className="muted">Select a row in the timeline or the plan list to edit it. Drag a bar to see the impact.</p>
-      <label className="field">Name<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-      <label className="field">Summary<textarea value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} /></label>
-      <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updateProgramMeta(program, draft))}>Save program</button>
-      </div>
+      <h2>{program.name}</h2>
+      <details className="program-settings">
+        <summary>Program settings</summary>
+        <p className="muted">Select a row in the timeline or the plan list to edit it. Drag a bar to see the impact.</p>
+        <label className="field">Name<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+        <label className="field">Summary<textarea value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} /></label>
+        <div className="form-actions">
+          <button type="button" className="primary" onClick={() => apply(updateProgramMeta(program, draft), true)}>Save program</button>
+        </div>
+      </details>
       <h3>Snapshot</h3>
       <p>{formatHours(planned)}h planned across {formatHours(ceiling)}h of task-order ceiling.</p>
       {over.length > 0 ? (
         <ul>
-          {over.map((peak) => (
+          {over.slice(0, 3).map((peak) => (
             <li key={peak.personId}>{program.people.find((person) => person.id === peak.personId)?.name} peaks at {formatPercent(peak.peakPercent)}</li>
           ))}
         </ul>
@@ -107,7 +180,7 @@ function OrderForm({ program, id }: { program: Program; id: string }) {
       <label className="field">Ceiling hours<input type="number" min={0} value={draft.ceilingHours} onChange={(event) => setDraft({ ...draft, ceilingHours: Number(event.target.value) })} /></label>
       <label className="field">Funded hours<input type="number" min={0} value={draft.fundedHours} onChange={(event) => setDraft({ ...draft, fundedHours: Number(event.target.value) })} /></label>
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updateTaskOrder(program, id, draft))}>Save task order</button>
+        <button type="button" className="primary" onClick={() => apply(updateTaskOrder(program, id, draft), true)}>Save task order</button>
         <button type="button" onClick={() => openDialog({ type: 'add-project', taskOrderId: id })}>Add project</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'task-order', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
@@ -166,7 +239,7 @@ function ProjectForm({ program, id }: { program: Program; id: string }) {
             ceilingHours: draft.ceilingHours,
             fundedHours: draft.fundedHours,
             taskOrderId: draft.taskOrderId,
-          }))}
+          }), true)}
         >
           Save project
         </button>
@@ -312,7 +385,7 @@ function TaskForm({ program, id }: { program: Program; id: string }) {
             stageMove({ kind: 'task', id, delta, taskPatch: { ...draft, start: located.task.start, notes } });
             return;
           }
-          apply(updateTask(program, id, { ...draft, notes }));
+          apply(updateTask(program, id, { ...draft, notes }), true);
         }}>Save task</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'task', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
@@ -346,7 +419,7 @@ function DeliverableForm({ program, id }: { program: Program; id: string }) {
             stageMove({ kind: 'deliverable', id, delta, deliverablePatch: { ...draft, date: located.deliverable.date } });
             return;
           }
-          apply(updateDeliverable(program, id, draft));
+          apply(updateDeliverable(program, id, draft), true);
         }}>Save deliverable</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'deliverable', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
@@ -389,8 +462,8 @@ function PersonForm({ program, id }: { program: Program; id: string }) {
         <textarea value={draft.notes ?? ''} placeholder="No travel in March. Flight-test lead." onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
       </label>
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updatePerson(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }))}>Save person</button>
-        <button type="button" className="danger" onClick={() => { setSelection({ kind: 'person', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
+        <button type="button" className="primary" onClick={() => apply(updatePerson(program, id, { ...draft, notes: draft.notes?.trim() ? draft.notes : undefined }), true)}>Save person</button>
+        <button type="button" className="danger" onClick={() => { setSelection({ kind: 'person', id }); openDialog({ type: 'confirm-delete' }); }}>Remove person</button>
       </div>
     </>
   );
@@ -454,7 +527,7 @@ function TemplateForm({ program, id }: { program: Program; id: string }) {
         Add step
       </button>
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => apply(updateTemplate(program, id, draft))}>Save template</button>
+        <button type="button" className="primary" onClick={() => apply(updateTemplate(program, id, draft), true)}>Save template</button>
         <button type="button" className="danger" onClick={() => { setSelection({ kind: 'template', id }); openDialog({ type: 'confirm-delete' }); }}>Delete</button>
       </div>
     </>

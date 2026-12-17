@@ -246,6 +246,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .gantt-row.to .gantt-label { background: #e7eef3; }
 .gantt-row.project .gantt-label { background: #f3f0e7; }
 .gantt-row.task .gantt-label, .gantt-row.milestones .gantt-label { background: var(--bg-elev); }
+.people-timeline .gantt-row .gantt-label { background: var(--bg-elev); }
 .gantt-row.selected .gantt-label { background: #efe2c6; }
 .gantt-label button.chevron,
 .gantt-label button.label-text,
@@ -769,3 +770,51 @@ button:enabled:hover { border-color: var(--teal); }
   .draft-chip { max-width: 94px; }
 }
 @media print { .splitter, .reopen { display: none; } }
+
+.gantt > .toolbar { flex-wrap: wrap; overflow: visible; }
+.gantt > .toolbar input[type="search"] { min-width: 90px; width: 150px; flex: 0 1 auto; }
+.gantt .legend { flex-basis: 100%; white-space: normal; }
+.hide-miles .diamond, .hide-pop .pop-band, .workspace.focus .inspector { display: none; }
+.workspace { position: relative; }
+.workspace.expanded .inspector { position: absolute; inset: 0; width: 100% !important; z-index: 20; }
+.workspace.expanded .main { visibility: hidden; }
+.inspector-tabs { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 14px; }
+.inspector-tabs button { padding: 5px; font-size: 12px; }
+.inspector-tabs [aria-pressed="true"] { background: var(--navy); color: white; }
+.workspace:not(.expanded) .compare-grid { display: block; }
+.review-content { overflow-wrap: anywhere; }
+.review-content :is(.dialog-actions, .change-line) { flex-wrap: wrap; }
+.inspector .expand { position: sticky; top: 0; z-index: 3; margin-bottom: 8px; }
+.strip .issues { white-space: normal; }
+.strip .issues section { padding-left: 10px; border-left: 4px solid var(--red); }
+.strip .issues .severity-1 { border-color: #b37715; }
+.strip .issues .severity-2 { border-color: var(--teal); }
+.strip .issues section button { display: block; width: 100%; text-align: left; padding: 8px; white-space: normal; }
+.strip .issues section button:hover { background: var(--teal-soft); }
+@media screen {
+  .gantt .legend[hidden] { display: none; }
+}
+
+.panel-content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.panel-reset { align-self: flex-end; margin: 3px 10px; flex: none; font-size: 12px; }
+.metrics { flex-wrap: wrap; }
+.metrics .variance strong { font-size: 15px; line-height: 24px; }
+.funds { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.funds > :not(.funds-scroll) { flex: none; }
+.funds-scroll { overflow: auto; min-height: 150px; }
+.funds-table { border-collapse: separate; border-spacing: 0; }
+.funds-table :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg-elev);
+  z-index: 1;
+  min-width: 130px;
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-right: 1px solid var(--line);
+}
+.people-table :is(th, td):not(.person) { min-width: 0; overflow: hidden; }
+.hierarchy-title { margin: 16px 16px 0; font-size: 16px; }
+.rule-card summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rule-card details[open] summary { margin-bottom: 10px; }

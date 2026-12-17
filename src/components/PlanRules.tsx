@@ -136,135 +136,140 @@ function RuleRow({
   const kind: ScopeKind = rule.scope?.kind ?? 'plan';
   return (
     <li className="rule-card" data-testid={`plan-rule-${rule.id}`}>
-      <div className="rule-actions">
-        <label>
-          <input type="checkbox" checked={rule.enabled} onChange={onToggle} />
-          Enabled
-        </label>
-        <button type="button" onClick={onUp} disabled={!canUp} aria-label="Move rule up">Up</button>
-        <button type="button" onClick={onDown} disabled={!canDown} aria-label="Move rule down">Down</button>
-        <button type="button" className="danger" onClick={onDelete}>Delete</button>
-        <span className="muted">{ruleScopeLabel(program, rule)}</span>
-      </div>
-      <label className="field">
-        Preference
-        <textarea
-          data-testid={`rule-text-${rule.id}`}
-          value={text}
-          aria-label="Plan rule text"
-          onChange={(event) => setText(event.target.value)}
-          onBlur={() => {
-            const next = text.trim();
-            if (!next) {
-              setText(rule.text);
-              return;
-            }
-            if (next !== rule.text) onText(next);
-          }}
-        />
-      </label>
-      <div className="rule-actions">
+      <details>
+        <summary>
+          {rule.enabled ? 'Enabled' : 'Disabled'} · {ruleScopeLabel(program, rule)} · {rule.check ? `Max ${rule.check.maxPercent}% weekly load` : 'No threshold'} · {rule.text}
+        </summary>
+        <div className="rule-actions">
+          <label>
+            <input type="checkbox" checked={rule.enabled} onChange={onToggle} />
+            Enabled
+          </label>
+          <button type="button" onClick={onUp} disabled={!canUp} aria-label="Move rule up">Up</button>
+          <button type="button" onClick={onDown} disabled={!canDown} aria-label="Move rule down">Down</button>
+          <button type="button" className="danger" onClick={onDelete}>Delete</button>
+          <span className="muted">{ruleScopeLabel(program, rule)}</span>
+        </div>
         <label className="field">
-          Applies to
-          <select
-            aria-label="Where the rule applies"
-            value={kind}
-            onChange={(event) => onScope(scopeForKind(event.target.value as ScopeKind, rule, program))}
-          >
-            <option value="plan">Whole plan</option>
-            <option value="person" disabled={program.people.length === 0}>A person</option>
-            <option value="project" disabled={projects.length === 0}>A project</option>
-            <option value="taskOrder" disabled={program.taskOrders.length === 0}>A task order</option>
-          </select>
-        </label>
-        {rule.scope?.kind === 'person' && (
-          <label className="field">
-            Person
-            <select
-              aria-label="Person this rule applies to"
-              value={rule.scope.personId}
-              onChange={(event) => onScope({ kind: 'person', personId: event.target.value })}
-            >
-              {program.people.map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {rule.scope?.kind === 'project' && (
-          <label className="field">
-            Project
-            <select
-              aria-label="Project this rule applies to"
-              value={rule.scope.projectId}
-              onChange={(event) => onScope({ kind: 'project', projectId: event.target.value })}
-            >
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>{project.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {rule.scope?.kind === 'taskOrder' && (
-          <label className="field">
-            Task order
-            <select
-              aria-label="Task order this rule applies to"
-              value={rule.scope.taskOrderId}
-              onChange={(event) => onScope({ kind: 'taskOrder', taskOrderId: event.target.value })}
-            >
-              {program.taskOrders.map((taskOrder) => (
-                <option key={taskOrder.id} value={taskOrder.id}>{taskOrder.number}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          <input
-            type="checkbox"
-            checked={Boolean(rule.check)}
-            onChange={(event) => {
-              if (!event.target.checked) onCheck(undefined);
-              else onCheck({ kind: 'personLoadPercent', maxPercent: rule.check?.maxPercent ?? 85 });
+          Preference
+          <textarea
+            data-testid={`rule-text-${rule.id}`}
+            value={text}
+            aria-label="Plan rule text"
+            onChange={(event) => setText(event.target.value)}
+            onBlur={() => {
+              const next = text.trim();
+              if (!next) {
+                setText(rule.text);
+                return;
+              }
+              if (next !== rule.text) onText(next);
             }}
           />
-          Check weekly load
         </label>
-        {rule.check && (
+        <div className="rule-actions">
           <label className="field">
-            Max percent
+            Applies to
+            <select
+              aria-label="Where the rule applies"
+              value={kind}
+              onChange={(event) => onScope(scopeForKind(event.target.value as ScopeKind, rule, program))}
+            >
+              <option value="plan">Whole plan</option>
+              <option value="person" disabled={program.people.length === 0}>A person</option>
+              <option value="project" disabled={projects.length === 0}>A project</option>
+              <option value="taskOrder" disabled={program.taskOrders.length === 0}>A task order</option>
+            </select>
+          </label>
+          {rule.scope?.kind === 'person' && (
+            <label className="field">
+              Person
+              <select
+                aria-label="Person this rule applies to"
+                value={rule.scope.personId}
+                onChange={(event) => onScope({ kind: 'person', personId: event.target.value })}
+              >
+                {program.people.map((person) => (
+                  <option key={person.id} value={person.id}>{person.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {rule.scope?.kind === 'project' && (
+            <label className="field">
+              Project
+              <select
+                aria-label="Project this rule applies to"
+                value={rule.scope.projectId}
+                onChange={(event) => onScope({ kind: 'project', projectId: event.target.value })}
+              >
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {rule.scope?.kind === 'taskOrder' && (
+            <label className="field">
+              Task order
+              <select
+                aria-label="Task order this rule applies to"
+                value={rule.scope.taskOrderId}
+                onChange={(event) => onScope({ kind: 'taskOrder', taskOrderId: event.target.value })}
+              >
+                {program.taskOrders.map((taskOrder) => (
+                  <option key={taskOrder.id} value={taskOrder.id}>{taskOrder.number}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
             <input
-              type="number"
-              min={1}
-              step={1}
-              aria-label="Maximum weekly load percent"
-              value={percent}
-              onChange={(event) => setPercent(event.target.value)}
-              onBlur={() => {
-                const value = Number(percent);
-                if (!Number.isFinite(value) || value <= 0) {
-                  setPercent(String(rule.check?.maxPercent ?? 85));
-                  return;
-                }
-                const rounded = Math.round(value * 10) / 10;
-                if (rounded !== rule.check?.maxPercent) onCheck({ kind: 'personLoadPercent', maxPercent: rounded });
+              type="checkbox"
+              checked={Boolean(rule.check)}
+              onChange={(event) => {
+                if (!event.target.checked) onCheck(undefined);
+                else onCheck({ kind: 'personLoadPercent', maxPercent: rule.check?.maxPercent ?? 85 });
               }}
             />
+            Check weekly load
           </label>
+          {rule.check && (
+            <label className="field">
+              Max percent
+              <input
+                type="number"
+                min={1}
+                step={1}
+                aria-label="Maximum weekly load percent"
+                value={percent}
+                onChange={(event) => setPercent(event.target.value)}
+                onBlur={() => {
+                  const value = Number(percent);
+                  if (!Number.isFinite(value) || value <= 0) {
+                    setPercent(String(rule.check?.maxPercent ?? 85));
+                    return;
+                  }
+                  const rounded = Math.round(value * 10) / 10;
+                  if (rounded !== rule.check?.maxPercent) onCheck({ kind: 'personLoadPercent', maxPercent: rounded });
+                }}
+              />
+            </label>
+          )}
+        </div>
+        {rule.enabled && rule.check && findings.length === 0 && <p className="rule-ok">Within this load percent.</p>}
+        {rule.enabled && findings.length > 0 && (
+          <ul className="rule-miss" data-testid={`rule-findings-${rule.id}`}>
+            {findings.map((finding) => (
+              <li key={finding.personId}>
+                {finding.personName} peaks at {formatPercent(finding.peakPercent)}
+                {finding.peakWeek ? ` in the week of ${formatDayMonth(finding.peakWeek)}` : ''}
+                {' '}(preference {formatPercent(finding.maxPercent)})
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
-      {rule.enabled && rule.check && findings.length === 0 && <p className="rule-ok">Within this load percent.</p>}
-      {rule.enabled && findings.length > 0 && (
-        <ul className="rule-miss" data-testid={`rule-findings-${rule.id}`}>
-          {findings.map((finding) => (
-            <li key={finding.personId}>
-              {finding.personName} peaks at {formatPercent(finding.peakPercent)}
-              {finding.peakWeek ? ` in the week of ${formatDayMonth(finding.peakWeek)}` : ''}
-              {' '}(preference {formatPercent(finding.maxPercent)})
-            </li>
-          ))}
-        </ul>
-      )}
+      </details>
     </li>
   );
 }

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { formatShort, taskEnd, weeksSpanning, maxIso, minIso } from '../logic/dates';
-import { formatHours } from '../logic/format';
+import { formatHours, hourVariance } from '../logic/format';
 import { cumulativeBurn } from '../logic/load';
 import { plannedHours } from '../logic/tree';
 import { useStore } from '../store';
@@ -70,7 +70,7 @@ function OrderCard({
   const overFunded = planned > taskOrder.fundedHours + 0.05;
 
   return (
-    <article className="card">
+    <article className="card" data-entity={taskOrder.id}>
       <header>
         <div>
           <h2>{taskOrder.number}</h2>
@@ -80,12 +80,16 @@ function OrderCard({
         <button type="button" onClick={onOpen}>Edit task order</button>
       </header>
       <div className="metrics">
-        <div><strong className={over ? 'bad' : undefined}>{formatHours(planned)}</strong><span>Planned hours</span></div>
-        <div><strong>{formatHours(taskOrder.fundedHours)}</strong><span>Funded</span></div>
-        <div><strong>{formatHours(taskOrder.ceilingHours)}</strong><span>Ceiling</span></div>
-        <div>
-          <strong className={over ? 'bad' : undefined}>{formatHours(taskOrder.ceilingHours - planned)}</strong>
-          <span>{over ? 'Over ceiling' : 'Remaining to ceiling'}</span>
+        <div><strong className={over ? 'bad' : undefined}>{formatHours(planned)} h</strong><span>Planned hours</span></div>
+        <div><strong>{formatHours(taskOrder.fundedHours)} h</strong><span>Funded</span></div>
+        <div><strong>{formatHours(taskOrder.ceilingHours)} h</strong><span>Ceiling</span></div>
+        <div className="variance">
+          <strong className={overFunded ? 'bad' : undefined}>{hourVariance(planned, taskOrder.fundedHours, 'funding')}</strong>
+          <span>Funded variance</span>
+        </div>
+        <div className="variance">
+          <strong className={over ? 'bad' : undefined}>{hourVariance(planned, taskOrder.ceilingHours, 'ceiling')}</strong>
+          <span>Remaining ceiling</span>
         </div>
       </div>
       <div className="meter" aria-hidden="true">
@@ -109,17 +113,17 @@ function OrderCard({
       </div>
       <div className="meter-caption">
         <span>Projects stacked · navy tick is the ceiling · brass tick is funded.</span>
-        <span className={overFunded ? 'bad' : undefined}>{overFunded ? `Planned exceeds funded by ${formatHours(planned - taskOrder.fundedHours)}h.` : 'Planned is within funded hours.'}</span>
       </div>
       <BurnChart burn={burn} ceiling={taskOrder.ceilingHours} funded={taskOrder.fundedHours} />
       <table className="hours-table">
         <thead>
           <tr>
             <th>Project</th>
-            <th>Planned</th>
-            <th>Funded</th>
-            <th>Ceiling</th>
-            <th>Status</th>
+            <th>Planned (h)</th>
+            <th>Funded (h)</th>
+            <th>Ceiling (h)</th>
+            <th>Funded variance</th>
+            <th>Remaining ceiling</th>
           </tr>
         </thead>
         <tbody>
@@ -127,14 +131,13 @@ function OrderCard({
             const projectOver = item.planned > item.project.ceilingHours + 0.05;
             const projectFunded = item.planned > item.project.fundedHours + 0.05;
             return (
-              <tr key={item.project.id}>
+              <tr key={item.project.id} data-entity={item.project.id}>
                 <td>{item.project.code} · {item.project.name}</td>
                 <td>{formatHours(item.planned)}</td>
                 <td>{formatHours(item.project.fundedHours)}</td>
                 <td>{formatHours(item.project.ceilingHours)}</td>
-                <td className={projectOver ? 'bad' : undefined}>
-                  {projectOver ? 'Over ceiling' : projectFunded ? 'Over funded' : 'Within funded'}
-                </td>
+                <td className={projectFunded ? 'bad' : undefined}>{hourVariance(item.planned, item.project.fundedHours, 'funding')}</td>
+                <td className={projectOver ? 'bad' : undefined}>{hourVariance(item.planned, item.project.ceilingHours, 'ceiling')}</td>
               </tr>
             );
           })}

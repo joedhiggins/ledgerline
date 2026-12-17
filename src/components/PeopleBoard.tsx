@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayout } from './LayoutContext';
+import { useLayoutEffect, useState } from 'react';
 import { logDiagnostic } from '../diagnostics';
 import { downloadText } from '../logic/download';
 import { slugFile } from '../logic/format';
@@ -10,6 +11,10 @@ import { useStore } from '../store';
 export function PeopleBoard() {
   const { openDialog, program } = useStore();
   const [mode, setMode] = useState<'load' | 'timeline'>('timeline');
+  const { target } = useLayout();
+  useLayoutEffect(() => {
+    if (target?.view === 'people') setMode('load');
+  }, [target]);
   return (
     <div className="people-board">
       <div className="toolbar">
@@ -37,7 +42,7 @@ export function PeopleBoard() {
         >
           Export roster
         </button>
-        <span className="muted">Edit a person from their row. Exclamation marks are days over that person's daily capacity.</span>
+        <span className="muted">Select a name to edit capacity or remove a person. ! marks excess load.</span>
       </div>
       {mode === 'timeline' ? <PeopleTimeline /> : <PeopleLoad />}
     </div>

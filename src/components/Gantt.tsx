@@ -1,13 +1,15 @@
+import { Menu } from './Menu';
+import { loadTimeline, saveTimeline } from '../logic/layout';
 import { timelineChanges } from './DraftTimeline';
 import { useLayout } from './LayoutContext';
 import { Splitter } from './Splitter';
 import { printScale } from '../logic/print';
 import { dayShading } from './dayShading';
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { collapseGantt, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { collapseGantt, toggleCollapsed } from '../logic/collapse';
 import { assignLanes, laneLabelBox, laneTop, lanesHeight, LANE_PITCH } from '../logic/lanes';
 import { CYCLE_SHADES, taskColor, cycleColor, dragDayDelta, resolveCycle, timelineContentX } from '../logic/cycle';
-import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom, timelineWheelPreventsPageZoom } from '../logic/zoom';
+import { clampPxPerDay, MAX_PX_PER_DAY, MIN_PX_PER_DAY, nextPxPerDay, scrollLeftAfterZoom, timelineWheelPreventsPageZoom } from '../logic/zoom';
 import { addDays, diffDays, formatDayMonth, formatDelta, formatMonth, formatShort, maxIso, minIso, startOfWeek, taskEnd, todayIso } from '../logic/dates';
 import { formatHours } from '../logic/format';
 import { applyMove } from '../logic/move';
@@ -132,14 +134,28 @@ function monthEnd(iso: string): string {
 }
 
 export function Gantt() {
-  const { layout: { labelWidth } } = useLayout();
-  const { program, activeDraft, planFile, selection, setSelection, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const { layout: { labelWidth }, mode, setMode, target } = useLayout();
+  const { program, activeDraft, planFile, selection: savedSelection, setSelection: select, setStatus, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const focused = mode === 'focus';
+  const [localSelection, setLocalSelection] = useState<Selection | null>(null);
+  useEffect(() => {
+    if (!focused) setLocalSelection(null);
+  }, [focused]);
+  const selection = focused && localSelection ? localSelection : savedSelection;
+  function setSelection(next: Selection) {
+    if (!focused) return select(next);
+    setLocalSelection(next);
+    return true;
+  }
+  const planId = planFile?.planId ?? program!.id;
+  const [initial] = useState(() => loadTimeline(planId));
+  const [layers, setLayers] = useState({ Dependencies: true, Deliverables: true, 'Periods of performance': true, Legend: false });
   const [showDraft, setShowDraft] = useState(true);
   const base = activeDraft && showDraft ? planFile : null;
   const changes = useMemo(() => base && program ? timelineChanges(base, program) : null, [base, program]);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initial.collapsed);
   const [query, setQuery] = useState('');
-  const [pxPerDay, setPxPerDay] = useState(8);
+  const [pxPerDay, setPxPerDay] = useState(clampPxPerDay(initial.zoom));
   const preview = pendingMove && pendingMove.delta !== 0
     ? { kind: pendingMove.kind, id: pendingMove.id, delta: pendingMove.delta }
     : null;
@@ -182,8 +198,12 @@ export function Gantt() {
 
   useEffect(() => () => dragCleanup.current?.(), []);
   useEffect(() => {
-    saveCollapsed(collapsed);
-  }, [collapsed]);
+    const el = scrollRef.current!;
+    const save = () => saveTimeline(planId, { collapsed, zoom: pxPerDay, left: el.scrollLeft, top: el.scrollTop });
+    save();
+    el.addEventListener('scroll', save);
+    return () => el.removeEventListener('scroll', save);
+  }, [collapsed, pxPerDay, planId]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -226,7 +246,8 @@ export function Gantt() {
     return applyMove(program, pendingMove).program;
   }, [pendingMove, program]);
 
-  const rows = useMemo(() => (shown ? buildRows(shown, collapsed, query) : []), [shown, collapsed, query]);
+  const rows = useMemo(() => (shown ? buildRows(shown, collapsed, query)
+    .filter(row => layers.Deliverables || row.kind !== 'milestones') : []), [shown, collapsed, query, layers.Deliverables]);
   const rowMetrics = useMemo(() => rows.map((row) => ({ height: lanesHeight(laneCountForRow(row, collapsed)) })), [rows, collapsed]);
   const rowTops = useMemo(() => {
     const tops: number[] = [];
@@ -266,15 +287,33 @@ export function Gantt() {
     };
   }, [program?.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (didScroll.current) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
     didScroll.current = true;
     const today = todayIso();
     const x = diffDays(bounds.start, today) * pxPerDay;
-    scroller.scrollLeft = Math.max(0, x - scroller.clientWidth * 0.33);
+    scroller.scrollLeft = initial.left ?? Math.max(0, x - scroller.clientWidth * 0.33);
+    scroller.scrollTop = initial.top ?? 0;
   }, [bounds.start, pxPerDay]);
+
+  useLayoutEffect(() => {
+    if (target?.view !== 'gantt') return;
+    setQuery('');
+    setCollapsed({});
+    setLayers(previous => ({ ...previous, Deliverables: true }));
+  }, [target]);
+
+  useLayoutEffect(() => {
+    if (target?.view !== 'gantt' || !scrollRef.current) return;
+    const el = scrollRef.current;
+    const index = rows.findIndex(row => row.key === target.selection.id ||
+      (row.kind === 'milestones' && row.project?.deliverables.some(d => d.id === target.selection.id)));
+    if (index < 0) return;
+    el.scrollTop = rowTops[index]! - (el.clientHeight - HEAD) / 2;
+    el.scrollLeft = diffDays(bounds.start, target.date) * pxPerDay - (el.clientWidth - labelWidth) / 2;
+  }, [target, rows, rowTops, bounds.start, pxPerDay, labelWidth]);
 
   if (!program || !shown) return null;
 
@@ -320,7 +359,7 @@ export function Gantt() {
     event.preventDefault();
     event.stopPropagation();
     scroller.focus({ preventScroll: true });
-    setSelection(kind === 'project' ? { kind: 'project', id } : kind === 'deliverable' ? { kind: 'deliverable', id } : { kind: 'task', id });
+    if (!setSelection({ kind, id })) return;
     const baseDelta = pendingMove && pendingMove.kind === kind && pendingMove.id === id ? pendingMove.delta : 0;
     const pointerId = event.pointerId;
     const originScrollLeft = scroller.scrollLeft;
@@ -414,7 +453,7 @@ export function Gantt() {
   }
 
   return (
-    <div className="gantt" style={{ "--label": `${labelWidth}px` } as React.CSSProperties}>
+    <div className={`gantt ${layers.Deliverables ? '' : 'hide-miles'} ${layers['Periods of performance'] ? '' : 'hide-pop'}`} style={{ "--label": `${labelWidth}px` } as React.CSSProperties}>
       <div className="toolbar">
         <input
           type="search"
@@ -423,20 +462,43 @@ export function Gantt() {
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Filter the timeline"
         />
-        {activeDraft && <label><input type="checkbox" checked={showDraft}
-          onChange={(event) => setShowDraft(event.target.checked)} /> Draft outlines</label>}
+        <Menu label="View" items={[
+          ...(['task-orders', 'projects', 'expanded'] as const).map(level => ({
+            label: level === 'task-orders' ? 'Task orders' : level === 'projects' ? 'Projects' : 'All tasks',
+            testId: 'collapse-level-' + level,
+            run: () => setCollapsed(current => collapseGantt(current, program.taskOrders.map(o => o.id),
+              program.taskOrders.flatMap(o => o.projects.map(p => p.id)), level)),
+          })),
+          null,
+          ...Object.keys(layers).map(name => {
+            const key = name as keyof typeof layers;
+            return { label: `${layers[key] ? '✓ ' : ''}${name}`, run: () => setLayers({ ...layers, [key]: !layers[key] }) };
+          }),
+          ...(activeDraft ? [{ label: `${showDraft ? '✓ ' : ''}Draft outlines`, run: () => setShowDraft(!showDraft) }] : []),
+        ]} />
         <div className="zoom">
           <button type="button" onClick={() => setPxPerDay((value) => Math.max(MIN_PX_PER_DAY, Math.round(value / 1.25 * 10) / 10))} aria-label="Zoom out">−</button>
           <button type="button" onClick={() => setPxPerDay((value) => Math.min(MAX_PX_PER_DAY, Math.round(value * 1.25 * 10) / 10))} aria-label="Zoom in">+</button>
           <button type="button" onClick={fit}>Fit</button>
-          <button type="button" data-testid="collapse-level-task-orders" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'task-orders'))}>Task orders</button>
-          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'projects'))}>Projects</button>
-          <button type="button" onClick={() => setCollapsed((current) => collapseGantt(current, program.taskOrders.map((item) => item.id), program.taskOrders.flatMap((item) => item.projects.map((project) => project.id)), 'expanded'))}>Expand all</button>
         </div>
-        <span className="muted">{preview && preview.delta !== 0 ? `Preview ${formatDelta(preview.delta)}` : 'Drag a bar to shift it. Arrow keys nudge the selection.'}</span>
-        <span className="spacer" />
-        <button type="button" className="print-button" onClick={() => window.print()}>Print</button>
-        <div className="legend">
+        <button onClick={() => {
+          const today = todayIso();
+          if (today < addDays(bounds.start, 7) || today > addDays(bounds.end, -14)) {
+            setStatus('Today is outside the plan range.');
+            return;
+          }
+          const el = scrollRef.current!;
+          el.scrollLeft = xOf(today) - (el.clientWidth - labelWidth) / 2;
+        }}>Today</button>
+        <button title="Toggle focus (F)" aria-keyshortcuts="F" onClick={() => setMode(focused ? 'normal' : 'focus')}>
+          {focused ? 'Exit focus' : 'Focus'}
+        </button>
+        <Menu label="More" items={[
+          { label: 'Print', run: () => window.print() },
+          { label: 'Interaction help', run: () => setStatus('Drag a bar to shift it. Arrow keys nudge the selection. F toggles focus. Escape exits.') },
+        ]} />
+        {preview && <span className="muted">Preview {formatDelta(preview.delta)}</span>}
+        <div className="legend" hidden={!layers.Legend}>
           <span><i className="swatch pop" /> PoP</span>
           <span><i className="swatch mile" /> Deliverable</span>
           <span><i className="swatch" style={{ background: '#8d2f2c' }} /> Today</span>
@@ -581,7 +643,7 @@ export function Gantt() {
                 <path d="M0,0 L7,3 L0,6 Z" fill="#8b97a3" />
               </marker>
             </defs>
-            {arrows.map((arrow) => (
+            {layers.Dependencies && arrows.map((arrow) => (
               <path key={arrow.key} d={arrow.d} className={arrow.active ? 'active' : undefined} markerEnd="url(#arrow)" />
             ))}
           </svg>

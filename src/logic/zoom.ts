@@ -34,3 +34,13 @@ export function scrollLeftAfterZoom(input: {
   const day = contentX / current;
   return Math.max(0, day * input.nextPxPerDay - input.viewportX);
 }
+
+export function nextWeekWidth(current: number, deltaY: number): number {
+  return Math.min(156, Math.max(44, current * Math.pow(1.12, -deltaY / 100)));
+}
+
+export function nextPanelPercent(current: number, deltaY: number): number {
+  if (!Number.isFinite(current) || !Number.isFinite(deltaY)) return 100;
+  const step = current <= 80 && deltaY > 0 || current < 80 ? 5 : 10;
+  return Math.max(75, Math.min(150, current - Math.sign(deltaY) * step));
+}

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { clampLayout, DEFAULT_LAYOUT, loadLayout, saveLayout } from './layout';
+import { clampLayout, DEFAULT_LAYOUT, loadLayout, saveLayout, loadTimeline, saveTimeline } from './layout';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -26,4 +26,16 @@ it('round trips preferences and tolerates malformed values and unavailable stora
   vi.stubGlobal('localStorage', undefined);
   saveLayout(layout);
   expect(loadLayout()).toEqual(DEFAULT_LAYOUT);
+});
+
+it('isolates timeline state by plan and falls back when storage is blocked', () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) });
+  const view = { zoom: 14, collapsed: { project: true }, left: 420, top: 73 };
+  saveTimeline('one', view);
+  expect(loadTimeline('one')).toEqual(view);
+  expect(loadTimeline('two')).toEqual({ zoom: 8, collapsed: {} });
+  vi.stubGlobal('localStorage', undefined);
+  saveTimeline('one', view);
+  expect(loadTimeline('one')).toEqual({ zoom: 8, collapsed: {} });
 });
