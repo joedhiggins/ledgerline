@@ -146,6 +146,35 @@ it('keeps a pending move before an independent field edit', () => {
   expect(store().program!.taskOrders).not.toEqual(before.taskOrders);
 });
 
+it('commits draft drags immediately with an Undo readout and no prompts', () => {
+  store().createDraft();
+  const base = store().program!;
+  const confirm = window.confirm as unknown as ReturnType<typeof vi.fn>;
+  confirm.mockClear();
+  // Drag A: gesture frames stage the preview, pointer-up commits it into the draft.
+  store().stageMove({ ...move, delta: 1 }, true);
+  store().stageMove(move, true);
+  store().confirmMove();
+  expect(store().pendingMove).toBeNull();
+  expect(store().impact).not.toBeNull();
+  const afterA = store().program!;
+  expect(afterA.taskOrders).not.toEqual(base.taskOrders);
+  // Drag B right away, with Details open on another task.
+  store().setSelection({ kind: 'task', id: 'task-fr-report' });
+  store().stageMove({ kind: 'task', id: 'task-fr-report', delta: 2 }, true);
+  store().confirmMove();
+  expect(store().pendingMove).toBeNull();
+  expect(store().program!.taskOrders).not.toEqual(afterA.taskOrders);
+  expect(confirm).not.toHaveBeenCalled();
+  // Undo reverts only drag B; Dismiss closes the readout.
+  store().undo();
+  expect(store().program).toEqual(afterA);
+  store().dismissImpact();
+  expect(store().impact).toBeNull();
+  // The committed plan in the draft file is untouched throughout.
+  expect(store().planFile!.taskOrders).toEqual(base.taskOrders);
+});
+
 it('compares read-only and restores in one undo step while retaining drafts and identity', () => {
   store().createDraft();
   const original = store().planFile!;

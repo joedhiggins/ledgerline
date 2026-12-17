@@ -135,7 +135,7 @@ function monthEnd(iso: string): string {
 
 export function Gantt() {
   const { layout: { labelWidth }, mode, setMode, target } = useLayout();
-  const { program, activeDraft, planFile, selection: savedSelection, setSelection: select, setStatus, impact, showPrevious, pendingMove, stageMove, cancelMove } = useStore();
+  const { program, activeDraft, planFile, selection: savedSelection, setSelection: select, setStatus, impact, showPrevious, pendingMove, stageMove, cancelMove, confirmMove } = useStore();
   const focused = mode === 'focus';
   const [localSelection, setLocalSelection] = useState<Selection | null>(null);
   useEffect(() => {
@@ -396,6 +396,10 @@ export function Gantt() {
     const finish = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId || stopped) return;
       end();
+      // In a draft, a drag goes straight into the draft as one undo step and
+      // the impact readout opens in its Undo / Dismiss state. The committed
+      // plan keeps the explicit Confirm / Cancel step.
+      if (activeDraft && delta !== 0) confirmMove();
     };
     const end = () => {
       if (stopped) return;
@@ -424,6 +428,7 @@ export function Gantt() {
       const delta = event.key === 'ArrowRight' ? step : -step;
       const base = !activeDraft && pendingMove && pendingMove.kind === selection.kind && pendingMove.id === selection.id ? pendingMove.delta : 0;
       stageMove({ kind: selection.kind, id: selection.id, delta: base + delta });
+      if (activeDraft) confirmMove();
     }
   }
 

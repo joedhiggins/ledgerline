@@ -7,7 +7,7 @@ import { useStore } from '../store';
 
 export function ImpactPanel() {
   const { layout } = useLayout();
-  const { activeDraft, impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
+  const { impact, pendingMove, dismissImpact, undo, showPrevious, setShowPrevious, setMoveMode, setIncludeOtherProjects, confirmMove, cancelMove } = useStore();
   if (!impact && !pendingMove) return null;
   const conflicts = impact?.warnings ?? [];
   return (
@@ -25,14 +25,13 @@ export function ImpactPanel() {
         </label>
         {pendingMove ? (
           <>
-            {activeDraft && <small>Kept automatically on your next action</small>}
             <button type="button" className="primary" data-testid="confirm-move" onClick={confirmMove}>Confirm</button>
             <button type="button" data-testid="cancel-move" onClick={cancelMove}>Cancel</button>
           </>
         ) : (
           <>
             <button type="button" className="primary" data-testid="undo" onClick={undo}>Undo</button>
-            <button type="button" onClick={dismissImpact}>Dismiss</button>
+            <button type="button" data-testid="dismiss-impact" onClick={dismissImpact}>Dismiss</button>
           </>
         )}
       </div>

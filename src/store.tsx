@@ -288,24 +288,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (fileRef.current?.activeDraftId) confirmMove();
   }, [confirmMove]);
 
-  // Local UI actions (tabs, export, Assistant and the next gesture) must see
-  // the updated plan before their handlers read it. Pointer moves during the
-  // same drag and controls that refine the preview are deliberately excluded.
-  useEffect(() => {
-    if (!pendingMove || !file?.activeDraftId) return;
-    function beforeAction(event: Event) {
-      if (event.target instanceof Element && event.target.closest('.impact')) return;
-      if (event instanceof WheelEvent && !event.ctrlKey) return;
-      if (event instanceof KeyboardEvent && ['Tab', 'Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
-      commitPendingMoveIfDraft();
-    }
-    const events = ['pointerdown', 'keydown', 'beforeinput', 'change', 'wheel'];
-    for (const name of events) window.addEventListener(name, beforeAction, true);
-    return () => {
-      for (const name of events) window.removeEventListener(name, beforeAction, true);
-    };
-  }, [pendingMove, file?.activeDraftId, commitPendingMoveIfDraft]);
-
   const undo = useCallback(() => {
     commitPendingMoveIfDraft();
     if (!canLeaveDetails()) return;
