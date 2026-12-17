@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayout } from './LayoutContext';
+import { useLayoutEffect, useState } from 'react';
 import { logDiagnostic } from '../diagnostics';
 import { downloadText } from '../logic/download';
 import { slugFile } from '../logic/format';
@@ -10,6 +11,10 @@ import { useStore } from '../store';
 export function PeopleBoard() {
   const { openDialog, program } = useStore();
   const [mode, setMode] = useState<'load' | 'timeline'>('timeline');
+  const { target } = useLayout();
+  useLayoutEffect(() => {
+    if (target?.view === 'people') setMode('load');
+  }, [target]);
   return (
     <div className="people-board">
       <div className="toolbar">

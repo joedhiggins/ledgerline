@@ -62,3 +62,35 @@ export function saveLayout(layout: WorkspaceLayout) {
     // Keep resizing available in memory when storage is blocked.
   }
 }
+
+export interface TimelineLayout {
+  zoom: number;
+  collapsed: Record<string, boolean>;
+  left?: number;
+  top?: number;
+}
+
+export function loadTimeline(id: string): TimelineLayout {
+  try {
+    const value = JSON.parse(localStorage.getItem('ledgerline.timeline.' + id) ?? 'null');
+    if (Number.isFinite(value?.zoom) && value.collapsed && typeof value.collapsed === 'object') {
+      return {
+        zoom: value.zoom,
+        collapsed: Object.fromEntries(Object.entries(value.collapsed).filter(([, v]) => v === true).map(([id]) => [id, true])),
+        left: Number.isFinite(value.left) ? value.left : undefined,
+        top: Number.isFinite(value.top) ? value.top : undefined,
+      };
+    }
+  } catch {
+    // Storage may be unavailable or malformed.
+  }
+  return { zoom: 8, collapsed: {} };
+}
+
+export function saveTimeline(id: string, value: TimelineLayout) {
+  try {
+    localStorage.setItem('ledgerline.timeline.' + id, JSON.stringify(value));
+  } catch {
+    // Keep the current view usable without storage.
+  }
+}

@@ -4,10 +4,9 @@ import { Splitter } from './components/Splitter';
 import { Menu } from './components/Menu';
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AiPanel } from './components/AiPanel';
-import { CompareDialog } from './components/CompareDialog';
+import { Issues } from './components/Issues';
 import { DiagnosticsPanel } from './components/Diagnostics';
 import { DraftBar, CompareFileInput } from './components/DraftBar';
-import { DraftReview } from './components/DraftReview';
 import { Dialogs, useNewPlan } from './components/Dialogs';
 import { Gantt } from './components/Gantt';
 import { HoursView } from './components/HoursView';
@@ -64,13 +63,30 @@ export function App() {
 
 function Shell() {
   const store = useStore();
-  const { layout, update } = useLayout();
+  const { layout, update, mode, setMode } = useLayout();
   const newPlan = useNewPlan();
   const disabled = !store.program;
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [assistant, setAssistant] = useState<'off' | 'hidden' | 'open'>('off');
-  const aiOpen = assistant === 'open';
+  const focused = mode === 'focus';
+  const aiOpen = assistant === 'open' && !focused;
+  useEffect(() => {
+    setMode('normal');
+  }, [store.view, store.planFile?.planId]);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.repeat || document.querySelector('dialog[open]')) return;
+      if (event.key === 'Escape') setMode('normal');
+      if (store.program && store.view === 'gantt' && mode !== 'expanded' && event.key.toLowerCase() === 'f'
+        && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) {
+        event.preventDefault();
+        setMode(focused ? 'normal' : 'focus');
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [mode, store.view, store.program]);
 
   useEffect(() => {
     if (store.program) document.title = `${store.program.name} — Ledgerline`;
@@ -198,8 +214,8 @@ function Shell() {
           { label: 'Clear local data…', testId: 'clear-data', danger: true, run: () => store.openDialog({ type: 'confirm-clear' }) },
         ]} />
         <Menu label="View" items={[
-          { label: layout.inspectorOpen ? 'Hide inspector' : 'Show inspector', run: () => update({ inspectorOpen: !layout.inspectorOpen }) },
-          { label: 'Reset workspace layout', testId: 'reset-layout', run: () => {
+          { disabled: mode !== 'normal', label: layout.inspectorOpen ? 'Hide inspector' : 'Show inspector', run: () => update({ inspectorOpen: !layout.inspectorOpen }) },
+          { disabled: mode !== 'normal', label: 'Reset workspace layout', testId: 'reset-layout', run: () => {
             update(DEFAULT_LAYOUT);
             store.setStatus('Workspace layout reset.');
           } },
@@ -219,7 +235,7 @@ function Shell() {
           </button> :
           <button className="primary" data-testid="new-draft" disabled={disabled} onClick={store.createDraft}>New draft</button>}
         <div className="header-assistant-slot">
-          <button type="button" data-testid="ai-toggle" aria-pressed={aiOpen} aria-controls="ai-panel" onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
+          <button type="button" disabled={focused} data-testid="ai-toggle" aria-pressed={aiOpen} aria-controls="ai-panel" onClick={() => setAssistant(aiOpen ? 'hidden' : 'open')}>Assistant</button>
         </div>
       </header>
       <CompareFileInput />
@@ -227,17 +243,17 @@ function Shell() {
       {store.program ? (
         <>
           <Summary />
-          <div className="workspace">
+          <div className={`workspace ${mode}`}>
             <main id="main" className="main">
               <div className="viewbody">
-                {store.view === 'gantt' && <Gantt />}
+                {store.view === 'gantt' && <Gantt key={store.planFile?.planId} />}
                 {store.view === 'people' && <PeopleBoard />}
                 {store.view === 'hours' && <HoursView />}
                 {store.view === 'funds' && <FundsView />}
                 {store.view === 'plan' && <PlanEditor />}
               </div>
             </main>
-            {layout.inspectorOpen ?
+            {mode !== 'normal' ? null : layout.inspectorOpen ?
               <Splitter field="inspectorWidth" /> :
               <button className="reopen" aria-label="Show inspector" onClick={() => update({ inspectorOpen: true })}>«</button>}
             <Inspector />
@@ -264,8 +280,6 @@ function Shell() {
         <button className="ghost" aria-label="Dismiss notification" onClick={store.clearStatus}>×</button>
       </div>}
       {assistant !== 'off' && <AiPanel key={store.planFile?.planId} visible={aiOpen} onClose={() => setAssistant('hidden')} />}
-      <DraftReview />
-      <CompareDialog />
       <Dialogs />
     </div>
   );
@@ -289,6 +303,7 @@ function Summary() {
   const over = overAllocatedPeople(program);
   return (
     <div className="strip">
+      <Issues program={program} />
       <span>{program.taskOrders.length} task orders</span>
       <span>{projects} projects</span>
       <span>{planned}h planned / {ceiling}h ceiling</span>

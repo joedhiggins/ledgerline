@@ -70,7 +70,7 @@ function OrderCard({
   const overFunded = planned > taskOrder.fundedHours + 0.05;
 
   return (
-    <article className="card">
+    <article className="card" data-entity={taskOrder.id}>
       <header>
         <div>
           <h2>{taskOrder.number}</h2>
@@ -127,7 +127,7 @@ function OrderCard({
             const projectOver = item.planned > item.project.ceilingHours + 0.05;
             const projectFunded = item.planned > item.project.fundedHours + 0.05;
             return (
-              <tr key={item.project.id}>
+              <tr key={item.project.id} data-entity={item.project.id}>
                 <td>{item.project.code} · {item.project.name}</td>
                 <td>{formatHours(item.planned)}</td>
                 <td>{formatHours(item.project.fundedHours)}</td>

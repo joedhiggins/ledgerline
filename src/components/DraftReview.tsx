@@ -1,5 +1,5 @@
 import { DraftTimeline } from './DraftTimeline';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DraftConfirmControl, draftApplyBlocked } from './DraftConfirm';
 import { comparePlans } from '../logic/compare';
 import { draftConfirmReasons } from '../logic/ai/confirm';
@@ -7,9 +7,9 @@ import { materializeDraft, draftIsStale, draftReviewRows, SMALL_DRAFT_MAX_CHANGE
 import { warningText } from '../logic/messages';
 import { useStore } from '../store';
 
-export function DraftReview() {
+export function DraftReview({ onClose }: { onClose: () => void }) {
   const store = useStore();
-  const draft = store.drafts.find((item) => item.id === store.reviewDraftId) ?? null;
+  const draft = store.drafts.find((item) => item.id === store.reviewDraftId) ?? store.activeDraft ?? store.drafts[0] ?? null;
   const committed = store.planFile;
   const appliedDraft = useMemo(() => draft && materializeDraft(draft), [draft]);
   const working = appliedDraft?.ok ? appliedDraft.program : store.program;
@@ -17,17 +17,11 @@ export function DraftReview() {
     if (!draft || !committed) return null;
     return comparePlans(committed, working ?? committed, draft.name);
   }, [committed, draft, working]);
-  const ref = useRef<HTMLDialogElement>(null);
   const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
     setConfirmed(false);
   }, [draft?.id, draft?.updatedAt]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || el.open) return;
-    el.showModal();
-    return () => el.close();
-  }, [draft]);
+
   if (!draft || !committed || !working) return null;
   const stale = draftIsStale(draft, committed);
   const rows = draftReviewRows(draft);
@@ -35,12 +29,9 @@ export function DraftReview() {
   const blocked = draftApplyBlocked(draft, confirmed);
 
   return (
-    <dialog
-      ref={ref}
-      className="modal compare-modal"
+    <section className="review-content"
       data-testid="draft-review"
       aria-labelledby="draft-review-title"
-      onCancel={store.closeReview}
     >
       <h2 id="draft-review-title">Review {draft.name}</h2>
       <p className="muted">
@@ -94,11 +85,11 @@ export function DraftReview() {
       </p>
       <DraftConfirmControl draft={draft} confirmed={confirmed} onConfirmed={setConfirmed} />
       <div className="dialog-actions">
-        <button type="button" onClick={store.closeReview}>Close</button>
+        <button type="button" onClick={onClose}>Close</button>
         <button type="button" data-testid="review-open-compare" onClick={() => store.openDraftCompare(draft.id)}>Open full compare</button>
         <button type="button" data-testid="discard-draft-review" onClick={() => store.discardDraft(draft.id)}>Discard</button>
-        <button type="button" className="primary" data-testid="apply-draft-review" disabled={blocked} onClick={() => store.applyActiveDraft({ confirmed: true })}>Apply</button>
+        <button type="button" className="primary" data-testid="apply-draft-review" disabled={blocked || store.activeDraft?.id !== draft.id} onClick={() => store.applyActiveDraft({ confirmed: true })}>Apply</button>
       </div>
-    </dialog>
+    </section>
   );
 }

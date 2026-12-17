@@ -769,3 +769,27 @@ button:enabled:hover { border-color: var(--teal); }
   .draft-chip { max-width: 94px; }
 }
 @media print { .splitter, .reopen { display: none; } }
+
+.gantt > .toolbar { flex-wrap: wrap; overflow: visible; }
+.gantt > .toolbar input[type="search"] { min-width: 90px; width: 150px; flex: 0 1 auto; }
+.gantt .legend { flex-basis: 100%; white-space: normal; }
+.hide-miles .diamond, .hide-pop .pop-band, .workspace.focus .inspector { display: none; }
+.workspace { position: relative; }
+.workspace.expanded .inspector { position: absolute; inset: 0; width: 100% !important; z-index: 20; }
+.workspace.expanded .main { visibility: hidden; }
+.inspector-tabs { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 14px; }
+.inspector-tabs button { padding: 5px; font-size: 12px; }
+.inspector-tabs [aria-pressed="true"] { background: var(--navy); color: white; }
+.workspace:not(.expanded) .compare-grid { display: block; }
+.review-content { overflow-wrap: anywhere; }
+.review-content :is(.dialog-actions, .change-line) { flex-wrap: wrap; }
+.inspector .expand { position: sticky; top: 0; z-index: 3; margin-bottom: 8px; }
+.strip .issues { white-space: normal; }
+.strip .issues section { padding-left: 10px; border-left: 4px solid var(--red); }
+.strip .issues .severity-1 { border-color: #b37715; }
+.strip .issues .severity-2 { border-color: var(--teal); }
+.strip .issues section button { display: block; width: 100%; text-align: left; padding: 8px; white-space: normal; }
+.strip .issues section button:hover { background: var(--teal-soft); }
+@media screen {
+  .gantt .legend[hidden] { display: none; }
+}

@@ -82,8 +82,9 @@ interface StoreValue {
   revision: number;
   view: ViewId;
   setView: (view: ViewId) => void;
+  detailsDirty: { current: boolean };
   selection: Selection | null;
-  setSelection: (selection: Selection | null) => void;
+  setSelection: (selection: Selection | null) => boolean;
   impact: ImpactReport | null;
   dismissImpact: () => void;
   showPrevious: boolean;
@@ -99,7 +100,7 @@ interface StoreValue {
   loadSample: () => void;
   replaceProgram: (program: Program, status: string) => void;
   clearLocal: () => void;
-  apply: (mutation: Mutation) => void;
+  apply: (mutation: Mutation, fromDetails?: boolean) => void;
   shiftTasks: (ids: string[], delta: number) => void;
   shiftProject: (projectId: string, delta: number) => void;
   shiftDeliverable: (deliverableId: string, delta: number) => void;
@@ -144,6 +145,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [impact, setImpact] = useState<ImpactReport | null>(null);
   const [showPrevious, setShowPrevious] = useState(true);
   const [view, setView] = useState<ViewId>('gantt');
+  const detailsDirty = useRef(false);
+  function canLeaveDetails() {
+    return !detailsDirty.current || window.confirm('Discard unsaved Details edits?');
+  }
   const [selection, setSelection] = useState<Selection | null>(null);
   const [saved, setSaved] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -209,13 +214,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const writeFile = useCallback((next: Program, note: string | null) => {
     checkpoint();
+    setCompareView(null);
     publish(next);
     setPendingMove(null);
     if (note) setStatus(note);
   }, [checkpoint, publish]);
 
   const apply = useCallback(
-    (mutation: Mutation) => {
+    (mutation: Mutation, fromDetails = false) => {
+      if (!fromDetails && !canLeaveDetails()) return;
       const currentFile = fileRef.current;
       const currentWorking = workingRef.current;
       if (!currentFile || !currentWorking || !mutation.action) return;
@@ -265,6 +272,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const undo = useCallback(() => {
+    if (!canLeaveDetails()) return;
     const current = fileRef.current;
     const items = pastRef.current;
     if (!current || items.length === 0) return;
@@ -279,6 +287,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [publish, rememberHistory]);
 
   const redo = useCallback(() => {
+    if (!canLeaveDetails()) return;
     const current = fileRef.current;
     const items = futureRef.current;
     if (!current || items.length === 0) return;
@@ -362,7 +371,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       view,
       setView,
       selection,
-      setSelection,
+      detailsDirty,
+      setSelection: next => {
+        if ((next?.id !== selection?.id || next?.kind !== selection?.kind) && !canLeaveDetails()) return false;
+        setSelection(next && { ...next });
+        return true;
+      },
       impact: previewImpact ?? impact,
       pendingMove,
       stageMove: (move) => {
@@ -385,7 +399,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setPendingMove(null);
           return;
         }
-        apply(applyMove(current, pending));
+        apply(applyMove(current, pending), Boolean(pending.taskPatch || pending.deliverablePatch));
         setPendingMove(null);
       },
       cancelMove: () => setPendingMove(null),
@@ -402,6 +416,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undo,
       redo,
       loadSample: () => {
+        if (!canLeaveDetails()) return;
         publish({ ...structuredClone(sampleProgram), planId: uid('plan') });
         resetHistory();
         setView('gantt');
@@ -409,12 +424,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setDialog({ type: 'none' });
       },
       replaceProgram: (next, message) => {
+        if (!canLeaveDetails()) return;
         publish(next.planId ? next : { ...next, planId: uid('plan') });
         resetHistory();
         setStatus(message);
         setDialog({ type: 'none' });
       },
       clearLocal: () => {
+        if (!canLeaveDetails()) return;
         clearStoredProgram();
         publish(null);
         resetHistory();
@@ -441,6 +458,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openDialog: setDialog,
       closeDialog: () => setDialog({ type: 'none' }),
       createDraft: () => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         if (!current) return;
         const committed = stripPlanEnvelope(current);
@@ -463,9 +481,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const drafts = current.drafts!.map((item) =>
           item.id === id ? { ...item, name: trimmed, updatedAt: new Date().toISOString() } : item,
         );
+        if (!canLeaveDetails()) return;
         publish(planFile(stripPlanEnvelope(current), drafts, current.activeDraftId));
       },
       switchDraft: (id) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         if (!current) return;
         if (id && !current.drafts?.some((draft) => draft.id === id)) return;
@@ -477,6 +497,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setStatus(id ? 'Showing the draft. The committed plan is unchanged.' : 'Showing the committed plan.');
       },
       discardDraft: (id) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === id);
         if (!draft) return;
@@ -509,11 +530,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
           return;
         }
-        setCompareView(null);
         setReviewDraftId(id);
       },
       closeReview: () => setReviewDraftId(null),
       applyActiveDraft: (options) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === current.activeDraftId);
         if (!current || !draft) return;
@@ -581,6 +602,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(meaningful ? report : null);
       },
       confirmApplyDraft: (options) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const view = compareView;
         const draft = current?.drafts?.find((item) => item.id === view?.draftId);
@@ -599,6 +621,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(report.warnings.length > 0 || report.moves.length > 0 ? report : null);
       },
       acceptDraftEdit: (draftId, editIds, options) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!current || !draft) return;
@@ -618,6 +641,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setImpact(null);
       },
       rejectDraftEdit: (draftId, editIds) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!draft) return;
@@ -663,6 +687,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       closeCompare: () => setCompareView(null),
       setDraftEdits: (draftId, edits) => {
+        if (!canLeaveDetails()) return;
         const current = fileRef.current;
         const draft = current?.drafts?.find((item) => item.id === draftId);
         if (!draft) return;
@@ -683,7 +708,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       isCurrentRevision: (expected) => revisionRef.current === expected,
       saveAiDraft: (draft, expected) => {
         const current = fileRef.current;
-        if (!current || revisionRef.current !== expected) return null;
+        if (!current || revisionRef.current !== expected || !canLeaveDetails()) return null;
         const drafts = (current.drafts ?? []).some((item) => item.id === draft.id)
           ? current.drafts!.map((item) => (item.id === draft.id ? draft : item))
           : [...(current.drafts ?? []), draft];

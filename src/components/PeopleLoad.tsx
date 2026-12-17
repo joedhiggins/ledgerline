@@ -1,3 +1,4 @@
+import { useLayout } from './LayoutContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDayMonth, formatMonth, formatShort } from '../logic/dates';
 import { formatHours, formatPercent } from '../logic/format';
@@ -10,16 +11,21 @@ export function PeopleLoad() {
   const { program, setSelection, selection } = useStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<{ personId: string; weekStart: string } | null>(null);
+  const { target } = useLayout();
+  useEffect(() => {
+    if (target?.view === 'people') setPicked({ personId: target.selection.id, weekStart: target.date });
+  }, [target]);
   const weeks = useMemo(() => (program ? timelineWeeks(program) : []), [program]);
   const loads = useMemo(() => (program ? personWeekLoads(program, weeks) : new Map()), [program, weeks]);
   const peaks = useMemo(() => (program ? personPeaks(program) : []), [program]);
 
   useEffect(() => {
+    if (target) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const target = scroller.querySelector<HTMLElement>('[data-over="true"]');
-    if (!target) return;
-    const left = target.offsetLeft - 230;
+    const firstOver = scroller.querySelector<HTMLElement>('[data-over="true"]');
+    if (!firstOver) return;
+    const left = firstOver.offsetLeft - 230;
     scroller.scrollLeft = Math.max(0, left);
   }, [program?.id]);
 
@@ -97,7 +103,7 @@ export function PeopleLoad() {
                     const active = picked?.personId === person.id && picked.weekStart === week;
                     const selectedPerson = selection?.kind === 'person' && selection.id === person.id;
                     return (
-                      <td key={week}>
+                      <td key={week} data-entity={person.id} data-week={week}>
                         <button
                           type="button"
                           className={`cell-btn ${level} ${active || (selectedPerson && over && peak?.peakWeek === week) ? 'picked' : ''}`}
