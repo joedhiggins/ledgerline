@@ -1,6 +1,7 @@
+import { createSnapshot } from './logic/snapshots';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StoreProvider, type useStore } from './store';
-import { loadStoredProgram, saveStoredProgram } from './storage';
+import { loadSnapshots, loadStoredProgram, saveSnapshots, saveStoredProgram } from './storage';
 import { executeTool } from './logic/ai/tools';
 import { allTasks } from './logic/tree';
 import { draftReviewTier, editsFromPlans } from './logic/draft';
@@ -143,4 +144,28 @@ it('keeps a pending move before an independent field edit', () => {
   store().undo();
   expect(store().program!.name).toBe(before.name);
   expect(store().program!.taskOrders).not.toEqual(before.taskOrders);
+});
+
+it('compares read-only and restores in one undo step while retaining drafts and identity', () => {
+  store().createDraft();
+  const original = store().planFile!;
+  const item = createSnapshot({ ...original, name: 'Harrow' }, 'Baseline');
+  expect(item.plan.drafts).toBeUndefined();
+  store().compareSnapshots(item);
+  expect(store().compareView?.right.name).toBe(original.name);
+  store().compareSnapshots(item, createSnapshot(original, 'Second'));
+  expect(store().compareView?.rightLabel).toBe('Second');
+  expect(store().planFile).toBe(original);
+  store().restoreSnapshot(item);
+  expect(store().planFile).toMatchObject({ name: 'Harrow', planId: original.planId, drafts: original.drafts });
+  expect(store().planFile?.activeDraftId).toBeFalsy();
+  store().undo();
+  expect(store().planFile).toEqual(original);
+});
+
+it('persists separate histories by file identity', () => {
+  const item = createSnapshot(store().planFile!, 'Harrow');
+  saveSnapshots('a', [item]);
+  expect(loadSnapshots('a')[0].id).toBe(item.id);
+  expect(loadSnapshots('b')).toEqual([]);
 });

@@ -821,3 +821,13 @@ button:enabled:hover { border-color: var(--teal); }
 .hierarchy-title { margin: 16px 16px 0; font-size: 16px; }
 .rule-card summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rule-card details[open] summary { margin-bottom: 10px; }
+
+.versions, .versions form label { display: grid; gap: 10px; }
+.versions { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.versions form label { gap: 4px; margin-bottom: 8px; }
+.versions article { border-top: 1px solid var(--line); padding-top: 10px; }
+.versions article p { white-space: pre-wrap; margin: 5px 0; }
+.versions meter { display: block; width: 100%; }
+.version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.version-actions input { width: 54px; }
+.version-actions select { max-width: 100%; }

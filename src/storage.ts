@@ -1,3 +1,4 @@
+import { estimateBytes, parseSnapshots, serializeHistory, type Snapshot } from './logic/snapshots';
 import { validatePlanFile } from './logic/validate';
 import type { Program } from './types';
 
@@ -49,6 +50,31 @@ export function saveStoredProgram(program: Program | null): void {
 }
 
 export function clearStoredProgram(): void {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(historyPrefix)) localStorage.removeItem(key);
+  }
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(SAVED_AT_KEY);
+}
+
+const historyPrefix = 'ledgerline.snapshots.v1.';
+
+export function loadSnapshots(planId: string): Snapshot[] {
+  const raw = localStorage.getItem(historyPrefix + planId);
+  return raw === null ? [] : parseSnapshots(JSON.parse(raw).snapshots);
+}
+
+export function saveSnapshots(planId: string, items: Snapshot[]) {
+  if (items.length) localStorage.setItem(historyPrefix + planId, serializeHistory(items));
+  else localStorage.removeItem(historyPrefix + planId);
+}
+
+export function ledgerlineBytes() {
+  let bytes = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith('ledgerline.')) bytes += estimateBytes(key + (localStorage.getItem(key) ?? ''));
+  }
+  return bytes;
 }

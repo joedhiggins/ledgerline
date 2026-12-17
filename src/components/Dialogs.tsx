@@ -1,10 +1,15 @@
+import { downloadText } from '../logic/download';
+import { logDiagnostic } from '../diagnostics';
+import { SavedVersions, storageError } from './SavedVersions';
+import { loadSnapshots, saveSnapshots } from '../storage';
+import { mergeSnapshots } from '../logic/snapshots';
 import { autoHours, resolveCycle } from '../logic/cycle';
 import { SCHEMA_VERSION } from '../types';
 import { validateProgram } from '../logic/validate';
 import { DiagnosticsPanel } from './Diagnostics';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { todayIso } from '../logic/dates';
-import { suggestCode, uid } from '../logic/format';
+import { slugFile, suggestCode, uid } from '../logic/format';
 import { mergePeopleCsv, parsePeopleCsv, previewPeopleMerge } from '../logic/people-csv';
 import { weeklyCapacityFromDaily } from '../logic/people';
 import { presetFromProject, projectFromPreset, renamePreset, deletePreset, savePreset } from '../logic/presets';
@@ -76,6 +81,8 @@ export function Dialogs() {
       )}
       {dialog.type === 'confirm-clear' && <ConfirmClear />}
       {dialog.type === 'confirm-load-sample' && <ConfirmSample />}
+      {dialog.type === 'versions' && <Modal title="Saved versions" onClose={closeDialog}><SavedVersions /></Modal>}
+      {dialog.type === 'export-plan' && <ExportPlan />}
       {dialog.type === 'confirm-import' && <ConfirmImport />}
       {dialog.type === 'confirm-delete' && program && <ConfirmDelete />}
       {dialog.type === 'add-task-order' && program && <AddTaskOrder />}
@@ -126,7 +133,7 @@ function ConfirmClear() {
   const { closeDialog, clearLocal } = useStore();
   return (
     <Modal title="Clear local data" onClose={closeDialog}>
-      <p>This removes the plan from this browser. Files you already exported are not affected.</p>
+      <p>This removes the plan and all saved versions for all plans from this browser. Files you already exported are not affected.</p>
       <div className="dialog-actions">
         <button type="button" onClick={closeDialog}>Cancel</button>
         <button type="button" className="danger" onClick={clearLocal}>Clear local data</button>
@@ -135,24 +142,68 @@ function ConfirmClear() {
   );
 }
 
+function ExportPlan() {
+  const { dialog, planFile, closeDialog } = useStore();
+  const [include, setInclude] = useState(false);
+  const [error, setError] = useState('');
+  if (dialog.type !== 'export-plan' || !planFile) return null;
+  return <Modal title="Export plan (JSON)" onClose={closeDialog}>
+    <label><input type="checkbox" data-testid="include-snapshots" checked={include} onChange={event => setInclude(event.target.checked)} /> Include saved versions</label>
+    {error && <p role="alert">{error}</p>}
+    <div className="dialog-actions">
+      <button onClick={closeDialog}>Cancel</button>
+      <button className="primary" onClick={() => {
+        try {
+          const snapshots = include ? loadSnapshots(planFile.planId!) : undefined;
+          const filename = `ledgerline-${slugFile(planFile.name)}.json`;
+          const contents = JSON.stringify({ ...planFile, snapshots }, null, include ? undefined : 2);
+          downloadText(filename, `${contents}\n`, 'application/json');
+          logDiagnostic(`Exported JSON as ${filename}.`, 'info');
+          closeDialog();
+        } catch {
+          logDiagnostic('Could not export plan.', 'error');
+          setError(include ? storageError : 'Could not download the plan.');
+        }
+      }}>Export plan</button>
+    </div>
+  </Modal>;
+}
+
 function ConfirmImport() {
+  const [include, setInclude] = useState(false);
+  const [error, setError] = useState('');
   const { dialog, closeDialog, replaceProgram } = useStore();
   if (dialog.type !== 'confirm-import') return null;
   return (
-    <Modal title="Open plan" onClose={closeDialog}>
-      <p>
+    <Modal title={dialog.historyOnly ? 'Import history' : 'Open plan'} onClose={closeDialog}>
+      {!dialog.historyOnly && <p>
         Opening {dialog.filename} replaces the plan stored in this browser, including any drafts.
         The file is read on this computer and is not uploaded.
-      </p>
+      </p>}
+      {dialog.snapshots && <label><input type="checkbox" data-testid="import-snapshots" checked={include} onChange={event => setInclude(event.target.checked)} /> Merge {dialog.snapshots.length} saved versions into {dialog.program.name}</label>}
+      {error && <p role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={closeDialog}>Cancel</button>
         <button
           type="button"
           className="primary"
           data-testid="confirm-import"
-          onClick={() => replaceProgram(dialog.program, `Loaded ${dialog.filename}. Stored only in this browser.`)}
+          disabled={dialog.historyOnly && !include}
+          onClick={() => {
+            if (include && dialog.snapshots) {
+              const id = dialog.program.planId!;
+              try {
+                saveSnapshots(id, mergeSnapshots(loadSnapshots(id), dialog.snapshots));
+              } catch {
+                setError(storageError);
+                return;
+              }
+            }
+            if (dialog.historyOnly) closeDialog();
+            else replaceProgram(dialog.program, `Loaded ${dialog.filename}. Stored only in this browser.`);
+          }}
         >
-          Open plan
+          {dialog.historyOnly ? 'Import history' : 'Open plan'}
         </button>
       </div>
     </Modal>

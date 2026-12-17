@@ -209,3 +209,9 @@ Output: [example-plan.json](example-plan.json).
 ```
 
 If the user then says "slide Sensor trial two weeks right, with dependents", Sensor trial moves from 2026-04-20 to 2026-05-04 and the linked Trial report moves from 2026-04-24 to 2026-05-08. Trial plan stays on 2026-04-06 because it is a predecessor, not a successor. Say that in the summary. The project period ends 2026-04-30, so also say the trial now falls outside that period and ask before you widen it.
+
+## Saved versions
+
+Plan exports optionally include a top-level `snapshots` array. A history file contains only that array and merges into the open plan. Preserve each snapshot’s optional string `id` for duplicate detection. Include a nonblank `name`, ISO date-time `timestamp`, optional string `note`, and the full committed `plan` without drafts or nested history.
+
+For example, save the fictional Harrow sensor eval plan as “Baseline before Q3 replan” with timestamp `2026-06-20T14:00:00Z`, note “Pre-review copy”, and a copy of the complete Harrow plan in `plan`.

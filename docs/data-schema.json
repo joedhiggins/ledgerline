@@ -16,6 +16,7 @@
     "taskOrders"
   ],
   "properties": {
+    "snapshots": { "type": "array", "items": { "$ref": "#/$defs/snapshot" } },
     "schemaVersion": {
       "description": "Current files use 2. Version 2 may include plan rules, person notes, drafts, and activeDraftId. Version 1 remains valid. Import adds rules: [] when that list is missing. A file that includes drafts must use 2.",
       "enum": [1, 2]
@@ -87,6 +88,26 @@
     }
   },
   "$defs": {
+    "snapshotHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["snapshots"],
+      "properties": {
+        "snapshots": { "$ref": "#/properties/snapshots" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "timestamp", "plan"],
+      "properties": {
+        "id": { "type": "string", "pattern": "\\S" },
+        "name": { "type": "string", "pattern": "\\S" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "note": { "type": "string" },
+        "plan": { "$ref": "#", "not": { "required": ["snapshots"] } }
+      }
+    },
     "date": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"

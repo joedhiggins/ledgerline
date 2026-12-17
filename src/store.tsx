@@ -1,3 +1,4 @@
+import type { Snapshot } from './logic/snapshots';
 import { uid } from './logic/format';
 import { recordDecision } from './logic/ai/context';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -38,6 +39,8 @@ export type Selection =
 
 export type DialogState =
   | { type: 'confirm-new-plan' | 'shortcuts' | 'storage' | 'diagnostics' }
+  | { type: 'versions' }
+  | { type: 'export-plan' }
   | { type: 'none' }
   | { type: 'add-project'; taskOrderId?: string }
   | { type: 'add-task-order' }
@@ -50,7 +53,7 @@ export type DialogState =
   | { type: 'confirm-clear' }
   | { type: 'confirm-load-sample' }
   | { type: 'confirm-delete' }
-  | { type: 'confirm-import'; program: Program; filename: string }
+  | { type: 'confirm-import'; program: Program; filename: string; snapshots?: Snapshot[]; historyOnly?: boolean }
   | { type: 'message'; title: string; message: string };
 
 /** Full plan compare. `pendingApply` asks before writing a stale draft onto the committed plan. */
@@ -122,6 +125,8 @@ interface StoreValue {
   confirmApplyDraft: (options?: { confirmed?: boolean }) => void;
   acceptDraftEdit: (draftId: string, editIds: string[], options?: { confirmed?: boolean }) => void;
   rejectDraftEdit: (draftId: string, editIds: string[]) => void;
+  restoreSnapshot: (item: Snapshot) => void;
+  compareSnapshots: (item: Snapshot, other?: Snapshot) => void;
   openDraftCompare: (id: string) => void;
   compareWithProgram: (program: Program, label: string) => void;
   closeCompare: () => void;
@@ -463,7 +468,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearLocal: () => {
         commitPendingMoveIfDraft();
         if (!canLeaveDetails()) return;
-        clearStoredProgram();
+        try {
+          clearStoredProgram();
+        } catch {
+          setDialog({ type: 'message', title: 'Could not clear local data', message: 'Check browser storage permissions and try again.' });
+          return;
+        }
         publish(null);
         resetHistory();
         setStatus('Cleared the plan stored in this browser.');
@@ -671,6 +681,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (current?.planId) recordDecision(current.planId, draftId, 'rejected', editIds);
         replaceDraft(draftId, rejectDraftChanges(draft, editIds), 'Rejected the change.');
         setImpact(null);
+      },
+      restoreSnapshot: item => {
+        const current = fileRef.current;
+        if (!current || !canLeaveDetails()) return;
+        writeFile(planFile({ ...item.plan, planId: current.planId ?? item.plan.planId }, current.drafts ?? []), `Restored ${item.name}.`);
+        setSelection(null);
+        setReviewDraftId(null);
+        setImpact(null);
+        setDialog({ type: 'none' });
+      },
+      compareSnapshots: (item, other) => {
+        const current = fileRef.current;
+        if (!current) return;
+        const rightLabel = other?.name ?? 'Committed plan';
+        setCompareView({
+          title: `Compare ${item.name} with ${rightLabel}`,
+          leftLabel: item.name, rightLabel,
+          left: item.plan, right: other?.plan ?? stripPlanEnvelope(current),
+          pendingApply: false,
+        });
+        setDialog({ type: 'none' });
       },
       openDraftCompare: (id) => {
         commitPendingMoveIfDraft();
