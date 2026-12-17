@@ -143,7 +143,7 @@ function RuleRow({
         </label>
         <button type="button" onClick={onUp} disabled={!canUp} aria-label="Move rule up">Up</button>
         <button type="button" onClick={onDown} disabled={!canDown} aria-label="Move rule down">Down</button>
-        <button type="button" onClick={onDelete}>Delete</button>
+        <button type="button" className="danger" onClick={onDelete}>Delete</button>
         <span className="muted">{ruleScopeLabel(program, rule)}</span>
       </div>
       <label className="field">

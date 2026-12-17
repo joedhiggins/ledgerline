@@ -10,7 +10,7 @@ export function DraftBar() {
   useEffect(() => {
     setRenaming(active?.name ?? '');
   }, [active?.id, active?.name]);
-  if (!store.program) return null;
+  if (!store.program || (!active && !store.drafts.length)) return null;
 
   return (
     <div className={active ? 'draftbar active' : 'draftbar'} data-testid="draft-bar">
@@ -34,12 +34,10 @@ export function DraftBar() {
           <span className="muted">{store.draftStale ? 'Committed plan changed since this draft started.' : 'Committed plan is unchanged.'}</span>
           <button type="button" data-testid="review-draft" onClick={() => store.reviewDraft(active.id)}>Review</button>
           <button type="button" data-testid="compare-draft" onClick={() => store.openDraftCompare(active.id)}>Compare</button>
-          <button type="button" className="primary" data-testid="apply-draft" onClick={store.applyActiveDraft}>Apply</button>
-          <button type="button" data-testid="discard-draft" onClick={() => store.discardDraft(active.id)}>Discard</button>
+          <button type="button" className="primary" data-testid="apply-draft" onClick={store.applyActiveDraft}>Apply draft</button>
+          <button type="button" className="danger" data-testid="discard-draft" onClick={() => store.discardDraft(active.id)}>Discard</button>
         </>
-      ) : (
-        <button type="button" data-testid="new-draft" onClick={store.createDraft}>New draft</button>
-      )}
+      ) : null}
       {store.drafts.length > 0 && (
         <label className="draft-switch">
           Open
@@ -55,37 +53,32 @@ export function DraftBar() {
           </select>
         </label>
       )}
-      <span className="spacer" />
-      <CompareFileButton />
     </div>
   );
 }
 
-function CompareFileButton() {
+export function CompareFileInput() {
   const store = useStore();
   return (
-    <label className="file-button">
-      Compare file
-      <input
-        data-testid="compare-file"
-        type="file"
-        accept="application/json,.json"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (!file) return;
-          void readJsonFile(file)
-            .then((json) => {
-              const parsed = validateProgram(json);
-              store.compareWithProgram(parsed, file.name);
-            })
-            .catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : 'The file is not a Ledgerline plan.';
-              store.openDialog({ type: 'message', title: 'Could not compare that file', message });
-            });
-        }}
-      />
-    </label>
+    <input
+      data-testid="compare-file"
+      type="file"
+      accept="application/json,.json"
+      hidden
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        void readJsonFile(file)
+          .then((json) => {
+            const parsed = validateProgram(json);
+            store.compareWithProgram(parsed, file.name);
+          })
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : 'The file is not a Ledgerline plan.';
+            store.openDialog({ type: 'message', title: 'Could not compare that file', message });
+          });
+      }}
+    />
   );
 }

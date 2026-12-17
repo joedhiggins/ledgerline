@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { comparePlans } from '../logic/compare';
 import { draftIsStale, draftReviewRows, SMALL_DRAFT_MAX_CHANGES } from '../logic/draft';
 import { warningText } from '../logic/messages';
@@ -14,10 +14,11 @@ export function DraftReview() {
     return applied;
   }, [committed, draft, store.program]);
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
     el.showModal();
+    return () => el.close();
   }, [draft]);
   if (!draft || !committed || !store.program) return null;
   const stale = draftIsStale(draft, committed);
@@ -30,7 +31,7 @@ export function DraftReview() {
       className="modal compare-modal"
       data-testid="draft-review"
       aria-labelledby="draft-review-title"
-      onClose={store.closeReview}
+      onCancel={store.closeReview}
     >
       <h2 id="draft-review-title">Review {draft.name}</h2>
       <p className="muted">
@@ -84,8 +85,8 @@ export function DraftReview() {
       <div className="dialog-actions">
         <button type="button" onClick={store.closeReview}>Close</button>
         <button type="button" data-testid="review-open-compare" onClick={() => store.openDraftCompare(draft.id)}>Open full compare</button>
-        <button type="button" onClick={() => store.discardDraft(draft.id)}>Discard</button>
-        <button type="button" className="primary" onClick={store.applyActiveDraft}>Apply</button>
+        <button type="button" className="danger" onClick={() => store.discardDraft(draft.id)}>Discard</button>
+        <button type="button" className="primary" onClick={store.applyActiveDraft}>Apply draft</button>
       </div>
     </dialog>
   );

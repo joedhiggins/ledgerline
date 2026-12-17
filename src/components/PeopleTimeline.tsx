@@ -1,3 +1,5 @@
+import { useLayout } from './LayoutContext';
+import { Splitter } from './Splitter';
 import { dayShading } from './dayShading';
 import { useEffect, useMemo, useState } from 'react';
 import { collapsePeople, loadCollapsed, saveCollapsed, toggleCollapsed } from '../logic/collapse';
@@ -10,7 +12,7 @@ import { PersonNotesMark } from './PersonNotes';
 import { useStore } from '../store';
 import type { Deliverable, Person, Program, Task } from '../types';
 
-const LABEL = 220;
+
 
 function hoursOnDates(hours: number, start: string, durationDays: number): Map<string, number> {
   const days = eachDate(start, taskEnd(start, durationDays)).filter((date) => !isWeekend(date));
@@ -38,6 +40,7 @@ function personDayHours(program: Program, personId: string): Map<string, number>
 }
 
 export function PeopleTimeline() {
+  const { layout: { peopleLabelWidth } } = useLayout();
   const { program, setSelection, selection, openDialog } = useStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
   useEffect(() => {
@@ -79,7 +82,7 @@ export function PeopleTimeline() {
 
   const personIds = program.people.map((person) => person.id);
   return (
-    <div className="people-timeline" data-testid="people-timeline">
+    <div className="people-timeline" style={{ "--label": `${peopleLabelWidth}px` } as React.CSSProperties} data-testid="people-timeline">
       <div className="toolbar">
         <div className="zoom" role="group" aria-label="People collapse">
           <button type="button" onClick={() => setCollapsed((current) => collapsePeople(current, personIds, true))}>Task orders</button>
@@ -89,9 +92,9 @@ export function PeopleTimeline() {
         <span className="muted">Task orders packs each person's tasks into lanes. Projects and Expand all open every person.</span>
       </div>
       <div className="people-scroll">
-        <div style={{ ...shading?.style, width: LABEL + width }}>
+        <div style={{ ...shading?.style, width: peopleLabelWidth + width }}>
           <div className="gantt-head">
-            <div className="gantt-label">Person</div>
+            <div className="gantt-label">Person<Splitter field="peopleLabelWidth" /></div>
             <div className="gantt-time" style={{ width }}>
               {Array.from({ length: dayCount }, (_, index) => {
                 const date = addDays(model.start, index);
@@ -207,6 +210,7 @@ function PersonRow({
               className={`bar lane-bar ${selectedTaskId === located.id ? 'moved' : ''}`}
               data-testid={`person-task-${located.id}`}
               style={{ left, width: barWidth, top: collapsed ? laneTop(lane) : 8, height: collapsed ? LANE_PITCH - 4 : undefined, background: item.color }}
+              aria-label={located.name}
               title={`${located.name} · ${item.projectName} · ${item.cycle} · ${formatHours(item.hours)}h`}
               onClick={() => onTask(located.id)}
             >
@@ -222,6 +226,7 @@ function PersonRow({
               type="button"
               className="diamond lane-diamond"
               style={{ left: diffDays(origin, deliverable.date) * px + px / 2, top: laneTop(lane) + 2 }}
+              aria-label={deliverable.name}
               title={`${deliverable.name} · ${formatShort(deliverable.date)}`}
               onClick={() => onTask(item.task.id)}
             />

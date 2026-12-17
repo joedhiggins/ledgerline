@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SCHEMA_VERSION } from '../types';
+import { validateProgram } from '../logic/validate';
+import { DiagnosticsPanel } from './Diagnostics';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { todayIso } from '../logic/dates';
 import { suggestCode, uid } from '../logic/format';
 import { mergePeopleCsv, parsePeopleCsv, previewPeopleMerge } from '../logic/people-csv';
@@ -10,11 +13,52 @@ import { useStore } from '../store';
 import { AutoHoursControl, CycleField } from './AutoHours';
 import { deleteSelection } from './Inspector';
 
+export function useNewPlan() {
+  const { replaceProgram, setView } = useStore();
+  return () => {
+    replaceProgram(validateProgram({
+      schemaVersion: SCHEMA_VERSION, id: uid('program'), name: 'Untitled program',
+      laborCategories: [{ id: uid('category'), name: 'General', color: '#1a6b66' }],
+      people: [], templates: [], taskOrders: [],
+    }), 'Created a new plan.');
+    setView('plan');
+  };
+}
+
 export function Dialogs() {
+  const newPlan = useNewPlan();
   const { dialog, closeDialog, program } = useStore();
   if (dialog.type === 'none') return null;
   return (
     <>
+      {dialog.type === 'confirm-new-plan' && (
+        <Modal title="New plan" onClose={closeDialog}>
+          <p>A new plan replaces the current plan and its drafts in this browser. Export the current plan first to keep a file.</p>
+          <div className="dialog-actions">
+            <button onClick={closeDialog}>Cancel</button>
+            <button className="danger" onClick={newPlan}>New plan</button>
+          </div>
+        </Modal>
+      )}
+      {dialog.type === 'diagnostics' && (
+        <Modal title="Diagnostics" onClose={closeDialog}><DiagnosticsPanel onClose={closeDialog} /></Modal>
+      )}
+      {dialog.type === 'storage' && (
+        <Modal title="Browser storage" onClose={closeDialog}>
+          <p>This app saves the plan only in this browser’s local storage when available. Nothing is uploaded. Network connections are blocked.</p>
+          <p>Use Program → Export plan (JSON) to keep a file. Clear local data removes the browser copy and its drafts.</p>
+          <button onClick={closeDialog}>Close</button>
+        </Modal>
+      )}
+      {dialog.type === 'shortcuts' && (
+        <Modal title="Keyboard shortcuts" onClose={closeDialog}>
+          <p>Ctrl/Cmd+Z undoes an edit. Ctrl/Cmd+Shift+Z redoes it.</p>
+          <p>? opens keyboard shortcuts. Escape closes the current menu, popover or dialog.</p>
+          <p>Focus a divider and use arrow keys to move it 16 pixels or Shift+Arrow to move it 64 pixels.
+            Home and End set the minimum and maximum. Double-click restores the default size.</p>
+          <button onClick={closeDialog}>Close</button>
+        </Modal>
+      )}
       {dialog.type === 'message' && (
         <Modal title={dialog.title} onClose={closeDialog}>
           <p>{dialog.message}</p>
@@ -40,23 +84,32 @@ export function Dialogs() {
 }
 
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const [dirty, setDirty] = useState(false);
+  const [warn, setWarn] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.open) return;
     el.showModal();
+    return () => el.close();
   }, []);
   return (
     <dialog
       ref={ref}
       className="modal"
       aria-labelledby="modal-title"
-      onClose={onClose}
+      onChangeCapture={() => { setDirty(true); setWarn(false); }}
+      onCancel={event => {
+        event.preventDefault();
+        if (dirty && !warn) setWarn(true);
+        else onClose();
+      }}
       onClick={(event) => {
         if (event.target === ref.current) onClose();
       }}
     >
       <h2 id="modal-title">{title}</h2>
+      {warn && <p role="alert" className="bad unsaved">Unsaved input. Press Escape again or Cancel to discard.</p>}
       {children}
     </dialog>
   );
@@ -79,7 +132,7 @@ function ConfirmImport() {
   const { dialog, closeDialog, replaceProgram } = useStore();
   if (dialog.type !== 'confirm-import') return null;
   return (
-    <Modal title="Replace the open plan" onClose={closeDialog}>
+    <Modal title="Open plan" onClose={closeDialog}>
       <p>
         Opening {dialog.filename} replaces the plan stored in this browser, including any drafts.
         The file is read on this computer and is not uploaded.
@@ -92,7 +145,7 @@ function ConfirmImport() {
           data-testid="confirm-import"
           onClick={() => replaceProgram(dialog.program, `Loaded ${dialog.filename}. Stored only in this browser.`)}
         >
-          Replace plan
+          Open plan
         </button>
       </div>
     </Modal>
@@ -496,7 +549,7 @@ function ImportPeople() {
   const preview = program && parsed.errors.length === 0 ? previewPeopleMerge(program, parsed.rows) : [];
   if (!program) return null;
   return (
-    <Modal title="Import people" onClose={closeDialog}>
+    <Modal title="Import people CSV" onClose={closeDialog}>
       <p className="muted">Columns: name, labor_category, rate, capacity_hours. Optional notes column. Notes update only when that column is present and the cell is not empty. rate is the fully burdened rate ($/h); burdened_rate is accepted as well. Matching names are updated. Nothing is removed.</p>
       <label className="field">CSV<textarea value={text} onChange={(event) => setText(event.target.value)} rows={6} /></label>
       {parsed.errors.length > 0 ? <ul>{parsed.errors.map((error) => <li key={error}>{error}</li>)}</ul> : (
@@ -520,7 +573,7 @@ function ImportPeople() {
             closeDialog();
           }}
         >
-          Apply import
+          Import people CSV
         </button>
       </div>
     </Modal>

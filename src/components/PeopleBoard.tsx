@@ -18,7 +18,7 @@ export function PeopleBoard() {
           <button type="button" aria-pressed={mode === 'load'} onClick={() => setMode('load')}>Week load</button>
         </div>
         <button type="button" onClick={() => openDialog({ type: 'add-person' })}>Add person</button>
-        <button type="button" onClick={() => openDialog({ type: 'import-people' })}>Import CSV</button>
+        <button type="button" onClick={() => openDialog({ type: 'import-people' })}>Import people CSV…</button>
         <button
           type="button"
           data-testid="export-roster"
@@ -37,7 +37,7 @@ export function PeopleBoard() {
         >
           Export roster
         </button>
-        <span className="muted">Edit a person from their row. Red marks are days over that person's daily capacity.</span>
+        <span className="muted">Edit a person from their row. Exclamation marks are days over that person's daily capacity.</span>
       </div>
       {mode === 'timeline' ? <PeopleTimeline /> : <PeopleLoad />}
     </div>
